@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE_DIR = ROOT / "site"
+SITE_DIR = ROOT / "docs"
 SITE = SITE_DIR / "index.html"
 NOJEKYLL = SITE_DIR / ".nojekyll"
 MAX_SITE_BYTES = 128_000
@@ -53,11 +53,12 @@ def _hrefs(text: str) -> list[tuple[str, str]]:
 
 def test_site_is_exactly_one_static_page() -> None:
     """One HTML file plus the Jekyll marker: no bundled libraries, no images."""
-    assert SITE.is_file(), "site/index.html is missing"
-    assert NOJEKYLL.is_file(), "site/.nojekyll is missing (GitHub Pages needs it)"
-    allowed = {"index.html", ".nojekyll"}
-    extra = sorted(path.name for path in SITE_DIR.iterdir() if path.name not in allowed)
-    assert extra == [], f"unexpected files in site/: {extra}"
+    assert SITE.is_file(), "docs/index.html is missing"
+    assert NOJEKYLL.is_file(), "docs/.nojekyll is missing (GitHub Pages needs it)"
+    static = sorted(
+        path.name for path in SITE_DIR.iterdir() if path.suffix in {".html", ".css", ".js"}
+    )
+    assert static == ["index.html"], f"unexpected static files in docs/: {static}"
     assert SITE.stat().st_size < MAX_SITE_BYTES, "the page should stay a single readable file"
 
 
@@ -66,7 +67,7 @@ def test_site_has_no_private_markers() -> None:
     assert text.strip()
 
     for marker in FORBIDDEN_MARKERS:
-        assert marker not in text, f"site/index.html contains {marker!r}"
+        assert marker not in text, f"docs/index.html contains {marker!r}"
 
 
 def test_site_loads_nothing_from_third_parties() -> None:

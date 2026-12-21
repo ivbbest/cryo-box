@@ -12,7 +12,7 @@ PUBLIC_FILES = (
     ROOT / "SECURITY.md",
     ROOT / "CONTRIBUTING.md",
     OVERVIEW,
-    ROOT / "site" / "index.html",
+    ROOT / "docs" / "index.html",
     ROOT / ".github" / "CODEOWNERS",
     ROOT / ".github" / "pull_request_template.md",
     *sorted((ROOT / ".github" / "ISSUE_TEMPLATE").glob("*.yml")),

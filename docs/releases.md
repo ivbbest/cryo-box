@@ -4,6 +4,11 @@ The public tree is a generated mirror: a release is one export commit cut from
 a private tag, and the notes below are written for this repository rather than
 copied from the private changelog (D-050).
 
+## 0.1.1 — 2026-12-21
+
+The landing page moved to `docs/` so GitHub Pages can serve it from the `/docs`
+folder (the Pages branch UI offers only `/` and `/docs`).
+
 ## 0.1.0 — 2026-12-21
 
 First public snapshot.
