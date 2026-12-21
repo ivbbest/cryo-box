@@ -1,0 +1,71 @@
+name: deps
+
+# Dependency hygiene for the published repository: a vulnerability check on the
+# diff of every pull request, and a full audit of the locked tree on main.
+#
+# The private repository keeps its own gate (check.sh) and does not run this:
+# these jobs exist to protect someone installing cryo-box from a release tag.
+# Nothing here reads secrets or targets.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Tuesdays 06:23 UTC — the lock is re-checked against the vulnerability
+    # database even when nothing was committed.
+    - cron: "23 6 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: public-deps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Only meaningful for a diff, so only pull requests.
+    if: ${{ !github.event.repository.private && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review new dependencies
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  audit:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.12.0"
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Audit the locked tree
+        run: |
+          # The list comes from uv.lock, not from the resolver, so the audit
+          # describes exactly what a user installs. Version pinned: an audit
+          # tool that moves on its own tells you nothing about what it checked.
+          uv export --frozen --all-groups --no-emit-project \
+            --format requirements-txt > "$RUNNER_TEMP/requirements-audit.txt"
+          uv tool run --from pip-audit==2.10.1 pip-audit \
+            -r "$RUNNER_TEMP/requirements-audit.txt" \
+            --strict --progress-spinner off

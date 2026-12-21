@@ -1,0 +1,22 @@
+# Releases
+
+The public tree is a generated mirror: a release is one export commit cut from
+a private tag, and the notes below are written for this repository rather than
+copied from the private changelog (D-050).
+
+## 0.1.0 — 2026-12-21
+
+First public snapshot.
+
+- encrypted 7z snapshots (AES-256, encrypted headers) with sha256 sidecars;
+- independent S3 and WebDAV targets: upload, verification, remote status;
+- restore into an empty quarantine, hash checks, project-owned `check_cmd`;
+- GFS retention with dry-run `prune` and a reversible `_trash`;
+- a no-cloud lab (`scripts/lab-*.sh`) and an end-to-end demo project;
+- CI: ruff, mypy, pytest, gitleaks, actionlint, CodeQL, dependency audit.
+
+**Кратко по-русски.** Публичное зеркало собирается allowlist-экспортом, а
+notes пишутся здесь руками: `CHANGELOG.md` из тем приватных коммитов не
+публикуется (D-050). В 0.1.0 — шифрованные снимки 7z со sidecar-`sha256`,
+две независимые облачные копии, восстановление в карантин с `check_cmd`,
+GFS-retention с dry-run и `_trash`, лаборатория без облака и CI-гейты.

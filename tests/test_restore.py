@@ -1,0 +1,233 @@
+"""Restore: target fallback and corrupt-sidecar handling."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from cryo_box.archive import find_seven_zip
+from cryo_box.paths import Paths
+from cryo_box.registry import Defaults, LocalTarget, Project
+from cryo_box.restore import RestoreError, restore_project
+from cryo_box.run import run_project
+
+SEVEN_ZIP = find_seven_zip() if shutil.which("7zz") or shutil.which("7z") else None
+pytestmark = pytest.mark.skipif(SEVEN_ZIP is None, reason="7z/7zz is not installed")
+PASSWORD = "test-passphrase-not-real"
+MOMENT = datetime(2026, 11, 3, 12, 0, 0, tzinfo=UTC)
+
+
+class FixedClock:
+    def __init__(self, moment: datetime) -> None:
+        self.moment = moment
+
+    def now(self) -> datetime:
+        return self.moment
+
+
+def test_restore_falls_back_to_the_next_target(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    first = tmp_path / "mail"
+    second = tmp_path / "s3"
+    first.mkdir()
+    second.mkdir()
+    project = Project(path=str(root), include=["src/**"], targets=["mail", "s3"])
+    targets = {
+        "mail": LocalTarget(type="local", path=str(first), enabled="always"),
+        "s3": LocalTarget(type="local", path=str(second), enabled="always"),
+    }
+    result = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert result.status == "green"
+
+    snapshot = result.snapshot
+    assert snapshot is not None
+    (first / "demo" / f"{snapshot}.7z").unlink()
+    (first / "demo" / f"{snapshot}.7z.sha256").unlink()
+
+    restored = restore_project(
+        "demo",
+        project,
+        targets,
+        destination=tmp_path / "restore",
+        passphrase=PASSWORD,
+        seven_zip=SEVEN_ZIP,
+    )
+
+    assert restored.target == "s3"
+    assert (tmp_path / "restore" / "tree" / "src" / "main.py").is_file()
+
+
+def test_check_cmd_does_not_inherit_provider_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("S3_RW_KEY", "must-not-leak")
+    monkeypatch.setenv("ARCHIVE_PASSPHRASE", "must-not-leak-either")
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    project = Project(
+        path=str(root),
+        include=["src/**"],
+        targets=["disk"],
+        check_cmd='test -z "$S3_RW_KEY" -a -z "$ARCHIVE_PASSPHRASE"',
+    )
+    targets = {"disk": LocalTarget(type="local", path=str(disk), enabled="always")}
+    result = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert result.status == "green"
+
+    restored = restore_project(
+        "demo",
+        project,
+        targets,
+        destination=tmp_path / "restore",
+        passphrase=PASSWORD,
+        seven_zip=SEVEN_ZIP,
+        check=True,
+    )
+
+    assert restored.check == "ok"
+
+
+def test_empty_sidecar_fails_with_restore_error(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    project = Project(path=str(root), include=["src/**"], targets=["disk"])
+    targets = {"disk": LocalTarget(type="local", path=str(disk), enabled="always")}
+    result = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    snapshot = result.snapshot
+    assert snapshot is not None
+    (disk / "demo" / f"{snapshot}.7z.sha256").write_text("", encoding="utf-8")
+
+    with pytest.raises(RestoreError, match="sha256 mismatch"):
+        restore_project(
+            "demo",
+            project,
+            targets,
+            destination=tmp_path / "restore",
+            passphrase=PASSWORD,
+            seven_zip=SEVEN_ZIP,
+        )
+
+
+def test_latest_without_sha256_anchor_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    project = Project(path=str(root), include=["src/**"], targets=["disk"])
+    targets = {"disk": LocalTarget(type="local", path=str(disk), enabled="always")}
+    result = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    snapshot = result.snapshot
+    assert snapshot is not None
+
+    latest_path = disk / "demo" / "LATEST.json"
+    latest = json.loads(latest_path.read_text(encoding="utf-8"))
+    latest.pop("sha256", None)
+    latest_path.write_text(json.dumps(latest), encoding="utf-8")
+
+    with pytest.raises(RestoreError, match="no sha256 anchor"):
+        restore_project(
+            "demo",
+            project,
+            targets,
+            destination=tmp_path / "restore",
+            passphrase=PASSWORD,
+            seven_zip=SEVEN_ZIP,
+        )
+
+
+def test_older_snapshot_is_anchored_by_index(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    project = Project(path=str(root), include=["src/**"], targets=["disk"])
+    targets = {"disk": LocalTarget(type="local", path=str(disk), enabled="always")}
+    paths = Paths(tmp_path / "cache")
+
+    first = run_project(
+        "demo",
+        project,
+        Defaults(),
+        paths,
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    (root / "src" / "main.py").write_text("print(2)\n", encoding="utf-8")
+    second = run_project(
+        "demo",
+        project,
+        Defaults(),
+        paths,
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(datetime(2026, 11, 3, 13, 0, 0, tzinfo=UTC)),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert first.snapshot and second.snapshot and first.snapshot != second.snapshot
+
+    # The newest snapshot's sha256 must not be compared with an older archive;
+    # INDEX.jsonl is the anchor for the explicitly requested one.
+    restored = restore_project(
+        "demo",
+        project,
+        targets,
+        destination=tmp_path / "restore-old",
+        snapshot=first.snapshot,
+        passphrase=PASSWORD,
+        seven_zip=SEVEN_ZIP,
+    )
+
+    assert restored.snapshot == first.snapshot
+    assert (tmp_path / "restore-old" / "tree" / "src" / "main.py").is_file()

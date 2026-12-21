@@ -1,0 +1,18 @@
+title = "cryo-box secret scan"
+
+[extend]
+# Built-in rules cover AWS keys, private keys, tokens and service accounts.
+useDefault = true
+
+# Example files are intentionally scanned too: a real token pasted into
+# .env.example or registry.example.yaml must not bypass gitleaks.
+
+# The five scheduled workflows pick a credential by name in a GitHub expression
+# (`S3_RO_* || S3_RW_*`); no secret value is in the file. The generic-api-key
+# rule sees the long `A || B` line as a key, so allow only that exact shape.
+[[allowlists]]
+description = "GitHub Actions credential-selection expressions"
+regexes = [
+  '''secrets\.(?:S3_RO|S3_RW)_(?:KEY|SECRET)''',
+  '''secrets\.MAIL_APP_PASSWORD(?:_RO)?''',
+]

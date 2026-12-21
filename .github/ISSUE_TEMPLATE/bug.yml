@@ -1,0 +1,30 @@
+name: Bug report
+description: Сообщить об ошибке в cryo-box
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло
+      description: Опиши поведение без секретов и реальных путей.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести
+      description: Команды и минимальный пример; значения секретов не прикладывай.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия / коммит
+    validations:
+      required: true

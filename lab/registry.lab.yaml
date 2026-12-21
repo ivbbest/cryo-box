@@ -1,0 +1,46 @@
+version: 1
+
+defaults:
+  mode: single
+  format: 7z
+  exclude:
+    - "**/*.log"
+  secret_patterns:
+    - "**/.env"
+  retention:
+    s3: {daily: 1, weekly: 1, monthly: 1, prune: true}
+  guard: {max_age_hours: 24, keep_min: 1}
+  prune_schedule: weekly
+
+targets:
+  s3:
+    type: s3
+    provider: Other
+    endpoint: http://127.0.0.1:19010
+    region: us-east-1
+    bucket: cryo-box
+    upload_key_env: LAB_S3_KEY
+    prune_key_env: LAB_S3_ADMIN_KEY
+    root: lab
+  webdav:
+    type: webdav
+    url: http://127.0.0.1:18090/
+    user: lab
+    password_env: LAB_WEBDAV_PASS
+    root: /lab
+
+projects:
+  lab-demo:
+    path: ./lab/fixture
+    include: ["hello.txt"]
+    targets: [s3]
+    mode: single
+  # A small project "built with an AI assistant" — the demo subject. The check
+  # command runs its own suite on the restored tree after a drill.
+  demo-app:
+    path: ./lab/demo-project
+    include: ["README.md", "AGENTS.md", "tasks.txt", "src/**", "tests/**"]
+    exclude_extra: ["**/__pycache__", "**/*.pyc"]
+    targets: [s3]
+    mode: single
+    check_cmd: "python3 -m unittest discover -s tests -q"

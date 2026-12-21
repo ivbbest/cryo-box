@@ -1,0 +1,97 @@
+name: ci
+
+# Public CI: no secrets, no environments, no registry. Runs the same gate a
+# contributor runs locally. In the public export this file is named ci.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: public-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    # This workflow is also exported to the public repository. In the private
+    # repository ci.yml already runs the same gate, so stay idle there.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.12.0"
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --locked --all-groups
+
+      - name: Install 7z
+        run: sudo apt-get update && sudo apt-get install -y 7zip
+
+      - name: Install gate tools
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+          curl -sSfL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          sudo install /tmp/actionlint /usr/local/bin/actionlint
+
+      - name: Public gate
+        run: bash ./scripts/check.sh
+
+  s3:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RCLONE_CONFIG_S3_TYPE: s3
+      RCLONE_CONFIG_S3_PROVIDER: Other
+      RCLONE_CONFIG_S3_ENDPOINT: http://127.0.0.1:9000
+      RCLONE_CONFIG_S3_REGION: us-east-1
+      RCLONE_CONFIG_S3_ACCESS_KEY_ID: test
+      RCLONE_CONFIG_S3_SECRET_ACCESS_KEY: test
+      RCLONE_CONFIG_S3_FORCE_PATH_STYLE: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install rclone
+        run: sudo apt-get update && sudo apt-get install -y rclone
+
+      - name: Start S3-compatible server
+        run: |
+          docker run -d --name s3mock -p 9000:9090 \
+            -e COM_ADOBE_TESTING_S3MOCK_STORE_REGION=us-east-1 \
+            adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
+          for _ in $(seq 1 30); do
+            if rclone --config /dev/null lsd s3: >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs s3mock
+          exit 1
+
+      - name: S3 smoke
+        run: |
+          rclone --config /dev/null mkdir s3:cryo-box
+          rclone --config /dev/null lsd s3:

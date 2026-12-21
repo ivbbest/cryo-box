@@ -1,0 +1,96 @@
+# cryo-box · реестр проектов
+# Копировать в registry.yaml и заполнить. Секретов здесь нет и быть не должно.
+version: 1
+
+defaults:
+  mode: single                 # single | layered
+  format: 7z                   # 7z AES-256 + -mhe (один формат для всех таргетов)
+  exclude:
+    - "**/node_modules/**"
+    - "**/__pycache__/**"
+    - "**/.cache/**"
+    - "**/*.log"
+    - "**/.DS_Store"
+  secret_patterns:             # попадание в include → ABORT
+    - "**/.env"
+    - "**/.env.*"
+    - "**/.certs/**"
+    - "**/*.pem"
+    - "**/*.key"
+    - "**/id_rsa*"
+    - "**/id_ed25519*"
+    - "**/id_ecdsa*"
+    - "**/id_dsa*"
+    # allow (не ABORT): **/.env.example, **/.env.sample, **/.env.template
+  retention:
+    mail: {daily: 14, weekly: 8, monthly: 12, prune: true}
+    s3:   {daily: 7,  weekly: 4, monthly: 6,  prune: true}
+    disk: {daily: 3,  weekly: 2, monthly: 2,  prune: true}
+  guard: {max_age_hours: 72, keep_min: 3}
+  prune_schedule: weekly       # daily | weekly | off
+  dry_run_until: 2026-11-15
+  bundle_encryption: encrypt   # encrypt | plain (plain = rollback only; validate warns)
+  verify_download_bytes: 2147483648  # > this: rclone check --download; 0 = off
+
+targets:
+  mail:
+    type: webdav
+    url: https://webdav.example.com/      # или url_env: MAIL_URL
+    user: <your-email>@example.com       # НЕ пароль; или user_env: MAIL_USER
+    password_env: MAIL_APP_PASSWORD
+    root: /My-AI-Projects
+  s3:
+    type: s3
+    provider: Other
+    endpoint: <endpoint-from-panel>      # или endpoint_env: S3_ENDPOINT
+    region: <region>                     # или region_env: S3_REGION
+    bucket: cryo-box
+    upload_key_env: S3_RW_KEY        # без DeleteObject; secret: S3_RW_SECRET
+    prune_key_env: S3_ADMIN_KEY      # только prune; secret: S3_ADMIN_SECRET
+    root: cryo-box
+  disk:
+    type: local
+    path: /mnt/d/My-AI-Projects/cryo-box
+    enabled: auto                    # auto | always | never
+
+projects:
+  example-app:
+    path: /workspace/example-app
+    # group: group-a                # необязательно: root/group-a/example-app
+    mode: single
+    include:
+      - "src/**"
+      - "docs/**"
+      - "data/raw/**"
+      - ".git"                       # через git bundle
+    exclude_extra:
+      - "data/tmp/**"
+    targets: [mail, s3, disk]
+    check_cmd: "pytest -q"
+
+  project-a:
+    path: /workspace/project-a
+    mode: layered                    # для больших проектов
+    include:
+      - "source/**"
+      - "notes/**"
+      - ".git"
+    layers:
+      state:  ["notes/**", ".git"]
+      source: ["source/**"]
+    targets: [mail, s3, disk]
+    check_cmd: "npm ci && npm test"
+
+# databases и hooks (pre_archive/post_archive) зарезервированы под v2 и в v1
+# не исполняются. `bh validate` предупреждает, если они заданы. Живые SQLite
+# сейчас попадают в архив как обычные файлы; для согласованного дампа
+# используйте внешний pre-archive скрипт до первого релиза v2.
+
+# Примечания:
+# 1. include/exclude — glob-паттерны от корня проекта.
+# 2. .git всегда заменяется на git bundle (не копируется деревом).
+# 3. secrets (env, certs, keys) исключены жёстко и проверяются precheck-ом.
+# 4. disk.enabled=auto: нет диска → skip, не ошибка.
+# 5. Секреты — только в ~/.config/cryo-box/secrets.env.
+# 6. group (необязательно) добавляет один уровень вложенности на всех таргетах:
+#    mail /root/group/<project>, s3 <root>/group/<project>, disk <path>/group/<project>.

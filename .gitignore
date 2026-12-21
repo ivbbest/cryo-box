@@ -1,0 +1,151 @@
+# =============================================================================
+# cryo-box · .gitignore
+# Порядок важен: сначала широкие правила, затем точечные исключения.
+# .gitignore — не защита от утечек; в этапе 0 обязательны gitleaks + pre-commit.
+# =============================================================================
+
+# --- Секреты -----------------------------------------------------------------
+secrets.env
+secrets.env.*
+.env
+.env.*
+*.env
+!.env.example
+!.env.sample
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+.certs/
+.ssh/
+.netrc
+.npmrc
+.pypirc
+rclone.conf
+.rclone/
+.aws/
+.config/gcloud/
+.config/gh/
+.docker/
+.kube/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.*
+*.ovpn
+*.pcap
+*.pcapng
+*.ppk
+credentials.json
+client_secret*.json
+service-account*.json
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+
+# --- Артефакты снимков и рабочее состояние ------------------------------------
+state/
+logs/
+outbox/
+.cache/
+*.log
+*.7z
+*.7z.sha256
+*.bundle
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.tmp
+*.bak
+*.pid
+*.zip
+*.tar
+*.tar.*
+*.tgz
+*.rar
+*.xz
+*.zst
+*.gz
+/last_run.json
+/LATEST.json
+/INDEX.jsonl
+/RETENTION.json
+
+# Локальные артефакты плановых скриптов (не публикуются).
+/drill.json
+/watch.json
+/status.json
+/status.md
+/divergence.json
+/divergence.md
+/report.md
+/canary.json
+
+# Тестовые фикстуры — не артефакты, они коммитятся.
+!tests/fixtures/**/*.sqlite
+!tests/fixtures/**/*.db
+
+# --- Локальный конфиг --------------------------------------------------------
+registry.yaml
+registry.yaml.*
+registry.yml
+registry.yml.*
+/reviews/*.yaml
+/reviews/*.yml
+.cryo-box/
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+.venv
+venv/
+env/
+node_modules/
+.opencode/node_modules/
+*.egg-info/
+build/
+dist/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.pytype/
+
+# --- ОС и редакторы ----------------------------------------------------------
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*.orig
+*.rej
+*~
+
+# --- Лаборатория и личные заметки ИИ -----------------------------------------
+lab/data/
+.agents/local/
+review/
+archive/
+
+# --- Не игнорировать ---------------------------------------------------------
+# uv.lock, .python-version, .opencode/skills/, registry.example.yaml

@@ -1,0 +1,5 @@
+!!! ship the restore drill
+!! write the failure-path test
+! read the diff before the review
+water the plants
+# lines starting with a hash are notes, not tasks

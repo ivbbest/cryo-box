@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>cryo-box — encrypted, verifiable snapshots</title>
+    <meta
+      name="description"
+      content="cryo-box takes a snapshot of a project, encrypts it with 7z AES-256, publishes it to two independent clouds and proves later that it can still be restored."
+    />
+    <meta name="color-scheme" content="dark light" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1220'/%3E%3Cpath d='M16 6v20M6.7 11l18.6 10M25.3 11L6.7 21' stroke='%235eead4' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <style>
+      :root {
+        --bg: #070b14;
+        --bg-soft: #0d1424;
+        --card: #111a2e;
+        --card-edge: #1d2a45;
+        --text: #e8edf7;
+        --muted: #9aa8c0;
+        --accent: #5eead4;
+        --accent-2: #7dd3fc;
+        --warn: #fca5a5;
+        --ok: #86efac;
+        --radius: 14px;
+        --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f7f9fc;
+          --bg-soft: #eef2f8;
+          --card: #ffffff;
+          --card-edge: #dde4ef;
+          --text: #101826;
+          --muted: #55647d;
+          --accent: #0d9488;
+          --accent-2: #2563eb;
+          --warn: #b91c1c;
+          --ok: #15803d;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+
+      body {
+        margin: 0;
+        background:
+          radial-gradient(90rem 40rem at 10% -10%, rgba(94, 234, 212, 0.14), transparent 60%),
+          radial-gradient(70rem 30rem at 90% 0%, rgba(125, 211, 252, 0.12), transparent 55%),
+          var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 17px;
+        line-height: 1.6;
+      }
+
+      a {
+        color: var(--accent-2);
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      code,
+      pre,
+      .mono {
+        font-family: var(--mono);
+      }
+
+      .wrap {
+        max-width: 74rem;
+        margin: 0 auto;
+        padding: 0 1.25rem;
+      }
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        backdrop-filter: blur(10px);
+        background: color-mix(in srgb, var(--bg) 82%, transparent);
+        border-bottom: 1px solid var(--card-edge);
+      }
+
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.7rem 0;
+        flex-wrap: wrap;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: var(--text);
+      }
+
+      .brand:hover {
+        text-decoration: none;
+      }
+
+      .mark {
+        width: 26px;
+        height: 26px;
+        flex: none;
+      }
+
+      nav {
+        display: flex;
+        gap: 0.35rem;
+        margin-left: auto;
+        flex-wrap: wrap;
+      }
+
+      nav a {
+        color: var(--muted);
+        padding: 0.35rem 0.6rem;
+        border-radius: 8px;
+        font-size: 0.92rem;
+      }
+
+      nav a:hover {
+        color: var(--text);
+        background: var(--bg-soft);
+        text-decoration: none;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        border: 1px solid var(--card-edge);
+        background: var(--card);
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 0.28rem 0.7rem;
+        font-size: 0.8rem;
+        font-family: var(--mono);
+      }
+
+      .pill b {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        border-radius: 10px;
+        padding: 0.65rem 1.05rem;
+        font-weight: 600;
+        font-size: 0.97rem;
+        border: 1px solid var(--card-edge);
+        color: var(--text);
+        background: var(--card);
+      }
+
+      .btn:hover {
+        text-decoration: none;
+        border-color: var(--accent);
+      }
+
+      .btn-primary {
+        background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 24%, var(--card)), var(--card));
+        border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 2.5rem;
+        align-items: center;
+        padding: 4.5rem 0 3.5rem;
+      }
+
+      @media (max-width: 62rem) {
+        .hero {
+          grid-template-columns: 1fr;
+          padding-top: 2.5rem;
+        }
+      }
+
+      .eyebrow {
+        font-family: var(--mono);
+        font-size: 0.8rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin: 0 0 1rem;
+      }
+
+      h1 {
+        margin: 0 0 1rem;
+        font-size: clamp(2.3rem, 5vw, 3.6rem);
+        line-height: 1.05;
+        letter-spacing: -0.03em;
+      }
+
+      h1 span {
+        color: var(--accent);
+      }
+
+      .lede {
+        margin: 0 0 1.6rem;
+        font-size: 1.15rem;
+        color: var(--muted);
+        max-width: 34rem;
+      }
+
+      .cta {
+        display: flex;
+        gap: 0.7rem;
+        flex-wrap: wrap;
+        margin-bottom: 1.4rem;
+      }
+
+      .badges {
+        display: flex;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+      }
+
+      .terminal {
+        border: 1px solid var(--card-edge);
+        border-radius: var(--radius);
+        background: var(--card);
+        overflow: hidden;
+        box-shadow: 0 24px 60px rgba(2, 6, 18, 0.5);
+      }
+
+      .term-head {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.6rem 0.9rem;
+        border-bottom: 1px solid var(--card-edge);
+        background: var(--bg-soft);
+        font-family: var(--mono);
+        font-size: 0.76rem;
+        color: var(--muted);
+      }
+
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #4b5a75;
+      }
+
+      .dot-g {
+        background: var(--ok);
+      }
+
+      pre {
+        margin: 0;
+        padding: 1rem 1.1rem;
+        font-size: 0.85rem;
+        line-height: 1.55;
+        overflow-x: auto;
+        color: var(--text);
+      }
+
+      .cmd {
+        color: var(--muted);
+      }
+
+      .cmd::before {
+        content: "$ ";
+        color: var(--accent);
+      }
+
+      .ok {
+        color: var(--ok);
+      }
+
+      section {
+        padding: 3rem 0;
+        border-top: 1px solid var(--card-edge);
+      }
+
+      h2 {
+        margin: 0 0 0.4rem;
+        font-size: clamp(1.5rem, 3vw, 2.1rem);
+        letter-spacing: -0.02em;
+      }
+
+      .sub {
+        margin: 0 0 2rem;
+        color: var(--muted);
+        max-width: 46rem;
+      }
+
+      .grid {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      }
+
+      .card {
+        border: 1px solid var(--card-edge);
+        background: var(--card);
+        border-radius: var(--radius);
+        padding: 1.15rem 1.25rem;
+      }
+
+      .card h3 {
+        margin: 0 0 0.45rem;
+        font-size: 1.02rem;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.94rem;
+      }
+
+      .kicker {
+        font-family: var(--mono);
+        font-size: 0.74rem;
+        color: var(--accent);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        display: block;
+        margin-bottom: 0.6rem;
+      }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 0.6rem;
+      }
+
+      @media (max-width: 72rem) {
+        .flow {
+          grid-template-columns: repeat(3, 1fr);
+        }
+      }
+
+      @media (max-width: 44rem) {
+        .flow {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+
+      .step {
+        border: 1px solid var(--card-edge);
+        border-radius: 12px;
+        background: var(--card);
+        padding: 0.9rem;
+        position: relative;
+      }
+
+      .step i {
+        font-family: var(--mono);
+        font-style: normal;
+        font-size: 0.72rem;
+        color: var(--accent);
+      }
+
+      .step b {
+        display: block;
+        margin: 0.25rem 0 0.3rem;
+        font-size: 0.97rem;
+      }
+
+      .step span {
+        color: var(--muted);
+        font-size: 0.85rem;
+        display: block;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.94rem;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 0.7rem 0.8rem;
+        border-bottom: 1px solid var(--card-edge);
+        vertical-align: top;
+      }
+
+      th {
+        font-family: var(--mono);
+        font-size: 0.74rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+
+      td code {
+        color: var(--accent);
+        font-size: 0.88rem;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+        gap: 1rem;
+      }
+
+      .stat {
+        border-left: 2px solid var(--accent);
+        padding-left: 1rem;
+      }
+
+      .stat b {
+        display: block;
+        font-size: 1.9rem;
+        letter-spacing: -0.02em;
+      }
+
+      .stat span {
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+
+      .quote {
+        border: 1px solid var(--card-edge);
+        border-left: 3px solid var(--accent);
+        border-radius: 10px;
+        background: var(--bg-soft);
+        padding: 1rem 1.2rem;
+        color: var(--muted);
+        margin: 0 0 2rem;
+      }
+
+      .copy {
+        float: right;
+        font-family: var(--mono);
+        font-size: 0.72rem;
+        color: var(--muted);
+        background: var(--bg-soft);
+        border: 1px solid var(--card-edge);
+        border-radius: 6px;
+        padding: 0.15rem 0.5rem;
+        cursor: pointer;
+      }
+
+      .copy:hover {
+        color: var(--text);
+        border-color: var(--accent);
+      }
+
+      footer {
+        border-top: 1px solid var(--card-edge);
+        padding: 2.2rem 0 3rem;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .foot {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+
+      .note {
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+
+      ul.tight {
+        margin: 0;
+        padding-left: 1.1rem;
+        color: var(--muted);
+      }
+
+      ul.tight li {
+        margin-bottom: 0.35rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="https://github.com/ivbbest/cryo-box">
+          <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="none" stroke="currentColor" opacity="0.25"></rect>
+            <path
+              d="M16 6v20M6.7 11l18.6 10M25.3 11L6.7 21"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              fill="none"
+            ></path>
+          </svg>
+          cryo-box
+        </a>
+        <nav aria-label="Sections">
+          <a href="#why">Why</a>
+          <a href="#pipeline">Pipeline</a>
+          <a href="#guarantees">Guarantees</a>
+          <a href="#demo">Demo</a>
+          <a href="#cli">CLI</a>
+          <a href="#honesty">Limits</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="hero">
+        <div>
+          <p class="eyebrow">Backup engine · Python · MIT</p>
+          <h1>Encrypted snapshots you can actually <span>prove</span> restore.</h1>
+          <p class="lede">
+            cryo-box takes a snapshot of a project, encrypts it (7z AES-256 with encrypted
+            file names), publishes it to two independent clouds and an optional disk, then
+            keeps proving that the ciphertext is intact and restorable.
+          </p>
+          <div class="cta">
+            <a class="btn btn-primary" href="https://github.com/ivbbest/cryo-box">View on GitHub</a>
+            <a class="btn" href="#demo">60-second demo</a>
+          </div>
+          <div class="badges">
+            <span class="pill"><b>python</b> 3.12+</span>
+            <span class="pill"><b>tests</b> 326 passed</span>
+            <span class="pill"><b>deps</b> typer · pydantic · pyyaml</span>
+            <span class="pill"><b>license</b> MIT</span>
+            <span class="pill"><b>status</b> v0.1.0</span>
+          </div>
+        </div>
+        <div class="terminal" aria-label="Example run">
+          <div class="term-head">
+            <span class="dot"></span><span class="dot"></span><span class="dot dot-g"></span>
+            <span>~/projects — bh run</span>
+          </div>
+          <pre><code><span class="cmd">uv run bh run my-app --config registry.yaml</span>
+scan      1 284 files  61.4 MB   secrets: none
+archive   my-app_20261116T114703Z_g0000000.7z   AES-256 -mhe
+bundle    repo_g0000000.bundle.7z   encrypted git history
+publish   mail → ok (verified)   s3 → ok (ETag)   disk → ok
+anchor    LATEST.json   sha256 match
+<span class="ok">{"status": "green", "snapshot": "my-app_20261116T114703Z_g0000000"}</span>
+<span class="cmd">uv run bh drill my-app --config registry.yaml --check</span>
+<span class="ok">restore drill green: quarantine clean, check_cmd passed</span></code></pre>
+        </div>
+      </div>
+
+      <section id="why">
+        <h2>Three failure modes this tool exists to close</h2>
+        <p class="sub">
+          A backup you never restore is a hope. The dangerous failure is not a red error, it
+          is a green log while nothing has been uploaded for three weeks.
+        </p>
+        <div class="grid">
+          <div class="card">
+            <span class="kicker">Silent drift</span>
+            <h3>Backups fail quietly</h3>
+            <p>
+              Freshness guard, <code>keep_min</code>, scheduled drills and a diverged listing
+              turn “nothing happened” into a red run, not a false green.
+            </p>
+          </div>
+          <div class="card">
+            <span class="kicker">Integrity</span>
+            <h3>File size is not a proof</h3>
+            <p>
+              Every object is compared against a <code>sha256</code> sidecar and the anchor in
+              <code>LATEST.json</code>; bit rot and a replaced upload fail the check.
+            </p>
+          </div>
+          <div class="card">
+            <span class="kicker">Deletion</span>
+            <h3>Delete is riskier than upload</h3>
+            <p>
+              Retention is a GFS plan, dry-run by default, reversible through
+              <code>_trash</code>, and <code>--apply</code> refuses to run without confirmation.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="pipeline">
+        <h2>One snapshot, six proven steps</h2>
+        <p class="sub">
+          Staging, outbox and restore live on a local filesystem, never on a network mount. The
+          passphrase reaches 7z through stdin, never through the process arguments.
+        </p>
+        <div class="flow">
+          <div class="step">
+            <i>01</i><b>Scan</b><span>Include/exclude rules plus a secret pre-check that aborts on keys, certificates and env files.</span>
+          </div>
+          <div class="step">
+            <i>02</i><b>Encrypt</b><span>One self-contained archive, AES-256 with encrypted names, then a count-check on the result.</span>
+          </div>
+          <div class="step">
+            <i>03</i><b>Bundle</b><span>Git history travels as an encrypted bundle, so the snapshot restores code and commits.</span>
+          </div>
+          <div class="step">
+            <i>04</i><b>Publish</b><span>Two independent clouds — WebDAV and S3 — plus an optional external disk, via rclone.</span>
+          </div>
+          <div class="step">
+            <i>05</i><b>Verify</b><span>Sidecar hashes, the manifest anchor and a listing comparison against the target.</span>
+          </div>
+          <div class="step">
+            <i>06</i><b>Drill</b><span>Restore into quarantine and run your own <code>check_cmd</code> on the restored tree.</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="guarantees">
+        <h2>Guarantees and how each one is checked</h2>
+        <div class="card" style="padding: 0.3rem 0.8rem">
+          <table>
+            <thead>
+              <tr>
+                <th>Guarantee</th>
+                <th>Mechanism</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Content is encrypted</td>
+                <td>7z AES-256 with encrypted headers; the passphrase is a stdin prompt, never an argument</td>
+              </tr>
+              <tr>
+                <td>The object is intact</td>
+                <td><code>sha256</code> sidecar compared on download, anchored by <code>LATEST.json</code></td>
+              </tr>
+              <tr>
+                <td>Nothing was silently replaced</td>
+                <td>Target listing compared with the index — divergence report</td>
+              </tr>
+              <tr>
+                <td>Deletion cannot run away</td>
+                <td>GFS plan, <code>keep_min</code>, freshness guard, <code>_trash</code>, confirmation flag</td>
+              </tr>
+              <tr>
+                <td>Restore actually works</td>
+                <td>Quarantine restore plus a project <code>check_cmd</code>; light drill in CI, deep drill locally</td>
+              </tr>
+              <tr>
+                <td>Missing credentials do not corrupt</td>
+                <td>Target failure degrades the run honestly; skip/retry semantics and an outbox catch-up</td>
+              </tr>
+              <tr>
+                <td>Secrets stay out of history</td>
+                <td>Hard-exclude patterns, ignore-policy guard, gitleaks on the tree, the staged set and the history</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="demo">
+        <h2>60-second demo — no cloud account, no Docker</h2>
+        <p class="sub">
+          The lab starts a local S3-compatible server and a local WebDAV server with
+          <code>rclone serve</code>. The canary runs the whole path against them and deletes its
+          own object. Real projects are never touched.
+        </p>
+        <div class="card">
+          <button class="copy" type="button" data-copy="demo-cmd">copy</button>
+          <pre><code id="demo-cmd">git clone https://github.com/ivbbest/cryo-box.git
+cd cryo-box
+uv sync --locked --all-groups
+
+export CRYO_BOX_CACHE=/tmp/cryo-box-demo   # keep the demo out of your real state
+./scripts/lab-local.sh
+./scripts/lab-canary.sh
+./scripts/lab-down.sh</code></pre>
+        </div>
+        <p class="note">
+          Requirements: Linux or WSL2, Python 3.12+, <code>uv</code>, <code>7z</code>,
+          <code>rclone</code>, <code>git</code>.
+        </p>
+      </section>
+
+      <section id="start">
+        <h2>Point it at your project</h2>
+        <div class="grid">
+          <div class="card">
+            <span class="kicker">1 · Describe</span>
+            <h3>registry.yaml</h3>
+            <p>
+              Copy <a href="https://github.com/ivbbest/cryo-box/blob/main/registry.example.yaml">registry.example.yaml</a>,
+              set the project path, include/exclude rules and targets. The registry is the single
+              source of paths; the engine is outside version control by design.
+            </p>
+          </div>
+          <div class="card">
+            <span class="kicker">2 · Check</span>
+            <h3>doctor and scan</h3>
+            <p>
+              <code>bh doctor</code> verifies tools, credentials presence and target types without
+              printing a single value. <code>bh scan --explain</code> shows what would be archived
+              and why.
+            </p>
+          </div>
+          <div class="card">
+            <span class="kicker">3 · Run</span>
+            <h3>snapshot and prove</h3>
+            <p>
+              <code>bh run</code> publishes; <code>bh status --remote</code> reads the targets back;
+              <code>bh drill</code> re-proves existing snapshots. Credentials live in a
+              <code>0600</code> environment file outside the repository.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="cli">
+        <h2>Command surface</h2>
+        <div class="card" style="padding: 0.3rem 0.8rem">
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>bh doctor</code></td><td>Environment, tools, secret presence, target types</td></tr>
+              <tr><td><code>bh validate</code></td><td>Registry schema and target checks</td></tr>
+              <tr><td><code>bh scan</code></td><td>What would be archived, why; secret pre-check</td></tr>
+              <tr><td><code>bh run</code></td><td>Snapshot one project and publish to its targets</td></tr>
+              <tr><td><code>bh status</code></td><td>Last runs and queue counters, <code>--remote</code> reads targets</td></tr>
+              <tr><td><code>bh restore</code></td><td>Download, verify and unpack into quarantine</td></tr>
+              <tr><td><code>bh drill</code></td><td>Re-verify existing snapshots, <code>--deep</code> for a full restore</td></tr>
+              <tr><td><code>bh prune</code></td><td>GFS plan; dry-run unless <code>--apply --yes</code></td></tr>
+              <tr><td><code>bh catch-up</code></td><td>Enqueue every project that changed</td></tr>
+              <tr><td><code>bh queue</code> · <code>bh worker</code></td><td>Inspect and drain the SQLite queue in parallel</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="stats" style="margin-top: 2rem">
+          <div class="stat"><b>2</b><span>independent clouds per snapshot, plus an optional disk</span></div>
+          <div class="stat"><b>326</b><span>tests in the public suite, end-to-end against a local S3/WebDAV lab</span></div>
+          <div class="stat"><b>3</b><span>runtime dependencies: typer, pydantic, pyyaml</span></div>
+          <div class="stat"><b>0</b><span>third-party requests made by this page</span></div>
+        </div>
+      </section>
+
+      <section id="honesty">
+        <h2>What it deliberately is not</h2>
+        <p class="sub">
+          Narrow scope is a feature. If you need something on this list, pick a different tool —
+          that honesty is part of why the guarantees hold.
+        </p>
+        <div class="quote mono">
+          “A backup you never restore is a hope.”
+        </div>
+        <div class="grid">
+          <div class="card">
+            <h3>Not a sync tool</h3>
+            <p>Point-in-time snapshots, not a mirror of live edits.</p>
+          </div>
+          <div class="card">
+            <h3>Not deduplicating</h3>
+            <p>No restic-style chunks: a snapshot is one self-contained archive. Deliberate up to a few hundred MB.</p>
+          </div>
+          <div class="card">
+            <h3>Not Windows-native</h3>
+            <p>Needs <code>fcntl</code>, ext4 staging and bash helpers — run it on Linux or WSL2.</p>
+          </div>
+          <div class="card">
+            <h3>Not a cluster</h3>
+            <p>One writer per target; sharding and distributed locks are out of scope.</p>
+          </div>
+          <div class="card">
+            <h3>No auto-repair agent</h3>
+            <p>A failing target is reported and retried, never “fixed” by deleting history.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="docs">
+        <h2>Read the design</h2>
+        <div class="grid">
+          <div class="card">
+            <h3><a href="https://github.com/ivbbest/cryo-box/blob/main/docs/overview.md">Overview</a></h3>
+            <p>Architecture, components, roadmap.</p>
+          </div>
+          <div class="card">
+            <h3><a href="https://github.com/ivbbest/cryo-box/blob/main/docs/spec.md">Spec</a></h3>
+            <p>Registry contract, pipeline, retention, restore.</p>
+          </div>
+          <div class="card">
+            <h3><a href="https://github.com/ivbbest/cryo-box/blob/main/docs/security.md">Security</a></h3>
+            <p>Threat model and the hard rules.</p>
+          </div>
+          <div class="card">
+            <h3><a href="https://github.com/ivbbest/cryo-box/blob/main/docs/operations.md">Operations</a></h3>
+            <p>Install, commands, drills, troubleshooting.</p>
+          </div>
+          <div class="card">
+            <h3><a href="https://github.com/ivbbest/cryo-box/blob/main/docs/en/overview.md">Docs in English</a></h3>
+            <p><a href="https://github.com/ivbbest/cryo-box/blob/main/docs/en/security.md">Security</a>, <a href="https://github.com/ivbbest/cryo-box/blob/main/docs/en/operations.md">Operations</a> and the <a href="https://github.com/ivbbest/cryo-box/blob/main/docs/en/owner-guide.md">owner guide</a> — reproduce the setup from zero.</p>
+          </div>
+          <div class="card">
+            <h3><a href="https://github.com/ivbbest/cryo-box/blob/main/README.ru.md">README (русский)</a></h3>
+            <p>The README and the remaining design docs are in Russian; translation is on the roadmap.</p>
+          </div>
+          <div class="card">
+            <h3><a href="https://github.com/ivbbest/cryo-box/security/policy">Security policy</a></h3>
+            <p>Private vulnerability reporting, MIT license, contributing guide.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap foot">
+        <div>
+          cryo-box — encrypted, verifiable snapshots · MIT · v0.1.0<br />
+          <a class="note" href="https://github.com/ivbbest/cryo-box">github.com/ivbbest/cryo-box</a>
+        </div>
+        <div class="note">
+          This page is a single static HTML file built from the same generated export as the
+          public repository: no scripts from third parties, no fonts, no analytics.
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      document.querySelectorAll("[data-copy]").forEach(function (button) {
+        button.addEventListener("click", async function () {
+          var block = document.getElementById(button.dataset.copy);
+          if (!block) return;
+          try {
+            await navigator.clipboard.writeText(block.innerText);
+            button.textContent = "copied";
+          } catch (error) {
+            button.textContent = "select and copy";
+          }
+          setTimeout(function () {
+            button.textContent = "copy";
+          }, 1600);
+        });
+      });
+    </script>
+  </body>
+</html>

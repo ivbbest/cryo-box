@@ -1,0 +1,54 @@
+name: codeql
+
+# Static analysis for the published repository: CodeQL for Python. In the public
+# export this file is named codeql.yml.
+#
+# It stays idle in the private repository on purpose — GitHub does not offer
+# code scanning on a Free private repository, and an analysis job that cannot
+# upload results is just noise. The public repository is where the finding would
+# matter to a stranger reading this code, so that is where it runs.
+#
+# No secrets are used: CodeQL analyses source, it does not restore snapshots.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Mondays 05:37 UTC — a fresh engine against the last rules, off the round hour.
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+concurrency:
+  group: public-codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          category: /language:${{ matrix.language }}
