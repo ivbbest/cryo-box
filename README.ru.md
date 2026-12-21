@@ -6,6 +6,8 @@
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
 
+**Сайт:** https://ivbbest.github.io/cryo-box/ · **Документация:** [docs/overview.md](docs/overview.md) · **English:** [README.md](README.md)
+
 `cryo-box` делает снимок проекта, шифрует его (7z AES-256, имена файлов тоже
 скрыты), публикует в два независимых облака и, опционально, на внешний диск,
 а потом доказывает, что снимок цел. *cryo* — замороженное состояние, *box* —

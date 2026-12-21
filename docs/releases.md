@@ -4,6 +4,13 @@ The public tree is a generated mirror: a release is one export commit cut from
 a private tag, and the notes below are written for this repository rather than
 copied from the private changelog (D-050).
 
+## 0.1.2 — 2026-12-21
+
+- README and the landing page link to the published site and show the current
+  release;
+- GitHub Pages serves `docs/` from `main`; public CI, CodeQL and dependency
+  audit are green.
+
 ## 0.1.1 — 2026-12-21
 
 The landing page moved to `docs/` so GitHub Pages can serve it from the `/docs`

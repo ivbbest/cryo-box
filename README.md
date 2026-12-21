@@ -6,6 +6,8 @@
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
 
+**Landing page:** https://ivbbest.github.io/cryo-box/ · **Docs:** [docs/overview.md](docs/overview.md) · **Русский:** [README.ru.md](README.ru.md)
+
 `cryo-box` takes a snapshot of a project, encrypts it (7z AES-256, encrypted
 file names), publishes it to two independent clouds and optionally an external
 disk, then proves later that it is still intact. *cryo* — a frozen state,
