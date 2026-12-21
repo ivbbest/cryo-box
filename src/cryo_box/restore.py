@@ -19,6 +19,7 @@ from cryo_box.archive import (
     ArchiveError,
     extract_archive,
     find_seven_zip,
+    get_passphrase_for_version,
 )
 from cryo_box.clock import Clock
 from cryo_box.gitsnapshot import is_bundle_name, is_encrypted_bundle_name
@@ -327,6 +328,7 @@ def restore_project(
 
     store: TargetStore | None = None
     selected = ""
+    selected_pass_v = 1
     files: tuple[str, ...] = ()
     bundle_name: str | None = None
     errors: list[str] = []
@@ -399,12 +401,26 @@ def restore_project(
             continue
         store = candidate_store
         selected = candidate_selected
+        raw_pass_v = candidate_latest.get("pass_v", 1)
+        if (
+            isinstance(raw_pass_v, int)
+            and not isinstance(raw_pass_v, bool)
+            and 1 <= raw_pass_v <= 9
+        ):
+            selected_pass_v = raw_pass_v
         files = candidate_files
         bundle_name = candidate_bundle
         break
 
     if store is None:
         raise RestoreError("cannot restore from any target: " + "; ".join(errors))
+
+    resolved_passphrase = passphrase
+    if not resolved_passphrase:
+        try:
+            resolved_passphrase = get_passphrase_for_version(selected_pass_v, environ)
+        except ArchiveError as exc:
+            raise RestoreError(str(exc)) from exc
 
     executable = seven_zip or find_seven_zip()
     tree = destination / "tree"
@@ -414,7 +430,7 @@ def restore_project(
     if not tree_archives:
         raise RestoreError("snapshot has no tree archive")
     try:
-        extract_archive(executable, tree_archives, tree, passphrase)
+        extract_archive(executable, tree_archives, tree, resolved_passphrase)
     except ArchiveError as exc:
         raise RestoreError(f"extraction failed: {exc}") from exc
 
@@ -427,7 +443,7 @@ def restore_project(
         if is_encrypted_bundle_name(bundle_name):
             bundle_dir = destination / "_bundle"
             try:
-                extract_archive(executable, (bundle_source,), bundle_dir, passphrase)
+                extract_archive(executable, (bundle_source,), bundle_dir, resolved_passphrase)
             except ArchiveError as exc:
                 raise RestoreError(f"bundle decryption failed: {exc}") from exc
             bundle_source = bundle_dir / bundle_name[: -len(".7z")]

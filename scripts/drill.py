@@ -13,7 +13,13 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from cryo_box.archive import ArchiveError, assert_safe_names, extract_archive, find_seven_zip
+from cryo_box.archive import (
+    ArchiveError,
+    assert_safe_names,
+    extract_archive,
+    find_seven_zip,
+    get_passphrase_for_version,
+)
 from cryo_box.gitsnapshot import is_bundle_name, is_encrypted_bundle_name
 from cryo_box.manifest import verify_sidecar
 from cryo_box.redact import redact
@@ -159,9 +165,13 @@ def _verify_target(
                 # deep/local path.
                 verify_bundle = False
             else:
-                passphrase = environ.get("ARCHIVE_PASSPHRASE", "")
-                if not passphrase:
-                    raise ValueError("ARCHIVE_PASSPHRASE missing for encrypted bundle")
+                pass_version = clean.get("pass_v", 1)
+                if not isinstance(pass_version, int):
+                    pass_version = 1
+                try:
+                    passphrase = get_passphrase_for_version(pass_version, environ)
+                except ArchiveError as exc:
+                    raise ValueError(str(exc)) from exc
                 bundle_dir = destination / "bundle"
                 extract_archive(
                     find_seven_zip(),
@@ -267,9 +277,6 @@ def main() -> int:
 
     try:
         if args.deep:
-            passphrase = os.environ.get("ARCHIVE_PASSPHRASE", "")
-            if not passphrase:
-                return _emit({"status": "red", "reason": "ARCHIVE_PASSPHRASE missing"}, args.json)
             try:
                 restored = restore_project(
                     args.project,
@@ -279,7 +286,6 @@ def main() -> int:
                     target=args.target,
                     environ=os.environ,
                     seven_zip=find_seven_zip(),
-                    passphrase=passphrase,
                     check=args.check,
                 )
             except (RestoreError, ArchiveError, OSError, subprocess.SubprocessError) as exc:

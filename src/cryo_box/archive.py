@@ -44,6 +44,33 @@ def get_passphrase(environ: Mapping[str, str] | None = None) -> str:
     return value
 
 
+def get_passphrase_version(environ: Mapping[str, str] | None = None) -> int:
+    """Current passphrase version: ARCHIVE_PASSPHRASE_VERSION, default 1."""
+    source = environ if environ is not None else os.environ
+    raw = source.get("ARCHIVE_PASSPHRASE_VERSION", "1").strip() or "1"
+    try:
+        version = int(raw)
+    except ValueError as exc:
+        raise ArchiveError("ARCHIVE_PASSPHRASE_VERSION must be a positive integer") from exc
+    if not 1 <= version <= 9:
+        raise ArchiveError("ARCHIVE_PASSPHRASE_VERSION must be between 1 and 9")
+    return version
+
+
+def get_passphrase_for_version(version: int, environ: Mapping[str, str] | None = None) -> str:
+    """Passphrase for a manifest pass_v: current env or ARCHIVE_PASSPHRASE_V<n>."""
+    if not 1 <= version <= 9:
+        raise ArchiveError(f"unsupported pass_v: {version}")
+    source = environ if environ is not None else os.environ
+    if version == get_passphrase_version(source):
+        return get_passphrase(source)
+    name = f"ARCHIVE_PASSPHRASE_V{version}"
+    value = source.get(name, "")
+    if not value:
+        raise MissingPassphraseError(f"{name} is not set")
+    return value
+
+
 def find_seven_zip(which: Callable[[str], str | None] | None = None) -> str:
     """Find 7zz first, then 7z."""
     finder = which or shutil.which

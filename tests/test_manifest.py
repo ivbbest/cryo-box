@@ -107,6 +107,24 @@ def test_build_and_write_manifest(tmp_path: Path) -> None:
     assert "archives" not in data
 
 
+def test_pass_version_is_recorded(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "demo.7z", "demo_20261102T190530Z_gabcdef1", 2)
+
+    manifest = build_manifest(
+        project="demo",
+        snapshot=archive.snapshot,
+        created_at=datetime(2026, 11, 2, 19, 5, 30, tzinfo=UTC),
+        git_head=None,
+        git_dirty=False,
+        mode="single",
+        bytes_raw=1,
+        archives=[archive],
+        pass_version=2,
+    )
+
+    assert manifest["pass_v"] == 2
+
+
 def test_naive_created_at_is_still_recorded_as_utc(tmp_path: Path) -> None:
     archive = _archive(tmp_path / "demo.7z", "demo_20261102T190530Z_gabcdef1", 2)
 

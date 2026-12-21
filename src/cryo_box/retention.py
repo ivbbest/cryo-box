@@ -77,6 +77,9 @@ def sanitize_latest(
     bundle = data.get("bundle")
     if isinstance(bundle, str) and _BUNDLE_MASK.match(bundle):
         clean["bundle"] = bundle
+    pass_v = data.get("pass_v")
+    if isinstance(pass_v, int) and not isinstance(pass_v, bool) and 1 <= pass_v <= 9:
+        clean["pass_v"] = pass_v
     return clean
 
 

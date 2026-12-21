@@ -109,6 +109,7 @@ def build_manifest(
     archives: Iterable[ArchiveResult],
     tree_hash: str | None = None,
     extras: Iterable[Mapping[str, object]] | None = None,
+    pass_version: int = 1,
 ) -> dict[str, object]:
     """Build the manifest document for one or more archives."""
     archive_list = list(archives)
@@ -147,7 +148,7 @@ def build_manifest(
         "sha256": primary["sha256"],
         "md5": primary["md5"],
         "format": "7z",
-        "pass_v": 1,
+        "pass_v": pass_version,
         "prune": [],
         "drill_ok": False,
         "tool": f"cryo-box/{__version__}",

@@ -19,6 +19,8 @@ from cryo_box.archive import (
     extract_archive,
     find_seven_zip,
     get_passphrase,
+    get_passphrase_for_version,
+    get_passphrase_version,
     list_archive,
     verify_archive,
 )
@@ -54,6 +56,30 @@ def test_passphrase_comes_from_environment() -> None:
     assert get_passphrase({"ARCHIVE_PASSPHRASE": "x"}) == "x"
     with pytest.raises(MissingPassphraseError):
         get_passphrase({})
+
+
+def test_passphrase_version_selection() -> None:
+    assert get_passphrase_version({}) == 1
+    assert get_passphrase_version({"ARCHIVE_PASSPHRASE_VERSION": "2"}) == 2
+    with pytest.raises(ArchiveError):
+        get_passphrase_version({"ARCHIVE_PASSPHRASE_VERSION": "0"})
+    with pytest.raises(ArchiveError):
+        get_passphrase_version({"ARCHIVE_PASSPHRASE_VERSION": "x"})
+
+    rotated = {
+        "ARCHIVE_PASSPHRASE": "new-not-real",
+        "ARCHIVE_PASSPHRASE_VERSION": "2",
+        "ARCHIVE_PASSPHRASE_V1": "old-not-real",
+    }
+    assert get_passphrase_for_version(2, rotated) == "new-not-real"
+    assert get_passphrase_for_version(1, rotated) == "old-not-real"
+    assert get_passphrase_for_version(1, {"ARCHIVE_PASSPHRASE": "x"}) == "x"
+    with pytest.raises(MissingPassphraseError):
+        get_passphrase_for_version(
+            1, {"ARCHIVE_PASSPHRASE": "new-not-real", "ARCHIVE_PASSPHRASE_VERSION": "2"}
+        )
+    with pytest.raises(ArchiveError):
+        get_passphrase_for_version(0, rotated)
 
 
 def test_create_verify_and_count_single_archive(tmp_path: Path) -> None:

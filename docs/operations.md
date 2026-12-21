@@ -44,6 +44,8 @@ bh doctor
 
 ```
 ARCHIVE_PASSPHRASE=
+ARCHIVE_PASSPHRASE_VERSION=1   # при ротации — 2
+ARCHIVE_PASSPHRASE_V1=         # старый пароль, пока живы старые снимки
 MAIL_APP_PASSWORD=
 MAIL_USER=
 S3_RW_KEY=
@@ -58,6 +60,8 @@ GH_DISPATCH_TOKEN=       # опционально
 ```
 
 `bh doctor` проверяет наличие, но **никогда не печатает значения**.
+`pass_v` пишется в манифест и `LATEST.json`; `restore`/`drill` выбирают
+`ARCHIVE_PASSPHRASE` для текущей версии и `ARCHIVE_PASSPHRASE_V<n>` для старых.
 
 **Как подключить к процессу.** Движок читает переменные из окружения процесса;
 сам файл `secrets.env` он не открывает. Перед прогонами в сессии владельца:

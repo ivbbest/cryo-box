@@ -4,6 +4,16 @@ The public tree is a generated mirror: a release is one export commit cut from
 a private tag, and the notes below are written for this repository rather than
 copied from the private changelog (D-050).
 
+## 0.1.3 — 2026-12-21
+
+- passphrase versioning: `ARCHIVE_PASSPHRASE_VERSION` is recorded in the
+  manifest and `LATEST.json`; restore/drill select the old
+  `ARCHIVE_PASSPHRASE_V<n>` when needed;
+- the external-disk mirror checks secret/key names case-insensitively after a
+  copy;
+- Dependabot version-update config stays in the private source; the public
+  mirror keeps alerts and security updates.
+
 ## 0.1.2 — 2026-12-21
 
 - README and the landing page link to the published site and show the current

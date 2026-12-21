@@ -900,11 +900,7 @@ def restore(
         typer.echo(f"unknown project: {project}", err=True)
         raise typer.Exit(2)
     try:
-        passphrase = get_passphrase()
         seven_zip = find_seven_zip()
-    except MissingPassphraseError as exc:
-        typer.echo(f"skip: {exc}", err=True)
-        raise typer.Exit(3) from exc
     except MissingToolError as exc:
         typer.echo(f"skip: {exc}", err=True)
         raise typer.Exit(3) from exc
@@ -919,7 +915,6 @@ def restore(
             target=target_name,
             environ=os.environ,
             seven_zip=seven_zip,
-            passphrase=passphrase,
             check=check,
         )
     except (RestoreError, ArchiveError, TransportError, OSError) as exc:
@@ -968,9 +963,8 @@ def drill(
         typer.echo(f"unknown project: {project}", err=True)
         raise typer.Exit(2)
     try:
-        passphrase = get_passphrase()
         seven_zip = find_seven_zip()
-    except (MissingPassphraseError, MissingToolError) as exc:
+    except MissingToolError as exc:
         typer.echo(f"skip: {exc}", err=True)
         raise typer.Exit(3) from exc
 
@@ -994,7 +988,6 @@ def drill(
                 target=target_name,
                 environ=os.environ,
                 seven_zip=seven_zip,
-                passphrase=passphrase,
                 check=run_check,
             )
         except (RestoreError, ArchiveError, TransportError, OSError) as exc:

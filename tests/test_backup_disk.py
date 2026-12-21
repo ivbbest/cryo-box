@@ -122,6 +122,21 @@ def test_backup_removes_stale_excluded_files(workdir: Path) -> None:
     assert not (destination / "secrets.env").exists()
 
 
+def test_backup_rejects_case_variants_of_forbidden_names(workdir: Path) -> None:
+    """rsync globs are case-sensitive; the destination guard is not."""
+    source = _source(workdir)
+    (source / "SeCrEtS.Env").write_text("SECRET=not-real\n", encoding="utf-8")
+    external = workdir / "disk" / "My-AI-Projects"
+    destination = external / "demo"
+    destination.mkdir(parents=True)
+
+    result = _run(source, external, "demo")
+
+    assert result.returncode == 2
+    assert "forbidden file name" in result.stderr
+    assert "SeCrEtS.Env" in result.stderr
+
+
 def test_backup_creates_project_folder_but_never_the_root(workdir: Path) -> None:
     source = _source(workdir)
     external = workdir / "disk" / "My-AI-Projects"

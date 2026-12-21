@@ -17,6 +17,7 @@ from cryo_box.archive import (
     create_layered_archives,
     encrypt_file,
     find_seven_zip,
+    get_passphrase_version,
     list_archive,
 )
 from cryo_box.clock import Clock, iso_utc, utc_now
@@ -240,6 +241,7 @@ def _publish(
         },
         "bytes": bytes_arch,
         "sha256": sha256,
+        "pass_v": manifest.get("pass_v", 1),
     }
     final: list[TargetResult] = []
     for result in results:
@@ -663,6 +665,7 @@ def _run_locked(
             archives=archives,
             tree_hash=current_hash,
             extras=extras,
+            pass_version=get_passphrase_version(environ),
         )
         manifest_path = outbox / "manifest.json"
         write_manifest(manifest, manifest_path)

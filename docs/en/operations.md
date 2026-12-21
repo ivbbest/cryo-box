@@ -49,6 +49,8 @@ bh doctor
 
 ```
 ARCHIVE_PASSPHRASE=
+ARCHIVE_PASSPHRASE_VERSION=1   # set to 2 when rotating
+ARCHIVE_PASSPHRASE_V1=         # old passphrase while old snapshots exist
 MAIL_APP_PASSWORD=
 MAIL_USER=
 S3_RW_KEY=
@@ -62,7 +64,9 @@ TG_CHAT_ID=
 GH_DISPATCH_TOKEN=       # optional
 ```
 
-`bh doctor` checks presence but **never prints values**.
+`bh doctor` checks presence but **never prints values**. `pass_v` is recorded
+in the manifest and `LATEST.json`; `restore`/`drill` use `ARCHIVE_PASSPHRASE`
+for the current version and `ARCHIVE_PASSPHRASE_V<n>` for older ones.
 
 **How to wire it into the process.** The engine reads variables from the
 process environment; it never opens `secrets.env` itself. Before runs in the

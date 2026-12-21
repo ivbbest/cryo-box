@@ -114,6 +114,50 @@ def test_check_cmd_does_not_inherit_provider_secrets(
     assert restored.check == "ok"
 
 
+def test_restore_selects_passphrase_by_manifest_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ARCHIVE_PASSPHRASE_VERSION", raising=False)
+    monkeypatch.delenv("ARCHIVE_PASSPHRASE", raising=False)
+    root = tmp_path / "project"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    project = Project(path=str(root), include=["src/**"], targets=["disk"])
+    targets = {"disk": LocalTarget(type="local", path=str(disk), enabled="always")}
+    result = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert result.status == "green"
+    latest = json.loads((disk / "demo" / "LATEST.json").read_text(encoding="utf-8"))
+    assert latest["pass_v"] == 1
+
+    rotated = {
+        "ARCHIVE_PASSPHRASE": "new-passphrase-not-real",
+        "ARCHIVE_PASSPHRASE_VERSION": "2",
+        "ARCHIVE_PASSPHRASE_V1": PASSWORD,
+    }
+    restored = restore_project(
+        "demo",
+        project,
+        targets,
+        destination=tmp_path / "restore",
+        environ=rotated,
+        seven_zip=SEVEN_ZIP,
+    )
+
+    assert restored.snapshot == result.snapshot
+    assert (tmp_path / "restore" / "tree" / "src" / "main.py").is_file()
+
+
 def test_empty_sidecar_fails_with_restore_error(tmp_path: Path) -> None:
     root = tmp_path / "project"
     (root / "src").mkdir(parents=True)

@@ -211,4 +211,20 @@ if [[ -n "$changes" ]]; then
   fail "external copy is not identical after sync"
 fi
 
+# rsync globs are case-sensitive; prove the destination has no secret or key
+# name in any casing (D-043 keeps .git out of this source-only mirror).
+forbidden="$(find "$destination" -mindepth 1 \( \
+  \( -iname 'registry.y*ml*' ! -name 'registry.example.yaml' \) -o \
+  -iname 'secrets.env' -o -iname 'secrets.env.*' -o \
+  \( \( -iname '.env' -o -iname '.env.*' -o -iname '*.env' \) ! -name '.env.example' \) -o \
+  -iname '*.pem' -o -iname '*.key' -o -iname '*.p12' -o -iname '*.pfx' -o \
+  -iname '*.jks' -o -iname '*.keystore' -o -iname '*.kdbx' -o -iname 'id_rsa*' -o \
+  -iname 'id_ed25519*' -o -iname 'id_ecdsa*' -o -iname 'id_dsa*' -o -iname '*.ppk' -o \
+  -iname '*.ovpn' -o -iname '.git' \
+\) -print 2>/dev/null || true)"
+if [[ -n "$forbidden" ]]; then
+  printf '%s\n' "$forbidden" | sed "s#^$destination/##" >&2
+  fail "forbidden file name survived the copy (case-insensitive check)"
+fi
+
 echo "OK: external backup verified: $destination"

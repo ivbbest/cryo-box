@@ -21,6 +21,13 @@
 | Insider/collaborator | low | private repo, environments with review |
 | Cloud compromise | medium | the tree **and `repo_*.bundle.7z`** are encrypted before upload, a second copy exists; plain legacy bundles are being closed by T-BUNDLE-2 (§3.5) |
 
+**Private names in git (T-SEC-3-06, D-056).** The private history and commits
+may contain registry project names; that history is never published. The public
+mirror is built by an allowlist export, and its marker guard rejects private
+names, owner paths and tokens. Rewriting history was rejected: it is
+irreversible and breaks already published git bundles; privacy of the source
+repository plus the export guard is the compensation.
+
 ---
 
 ## 2. Secret inventory
