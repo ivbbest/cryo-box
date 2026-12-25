@@ -216,6 +216,33 @@ scripts/cloud_status.sh             # bh status --remote без env в сесс�
 - Проверка доставки: `scripts/cloud_status.sh`; `ok` на `s3` и `mail`
   с тем же snapshot.
 
+### 6.3 Перешифровка legacy bundle (T-BUNDLE-2)
+
+Уже выложенные открытые `repo_<sha7>.bundle` перешифровываются в
+`repo_<sha7>.bundle.7z` без потери истории: dry-run по умолчанию, проверка
+round-trip и sidecar, обновление `INDEX.jsonl`/`LATEST.json`, затем plain-объект
+и его sidecar переносятся в `_trash/<run_id>/` (purge — отдельно).
+
+```bash
+scripts/bundle_reencrypt.sh            # dry-run через systemd, без секретов в сессии
+scripts/bundle_reencrypt.sh --apply    # только с владельцем; отчёт по каждому объекту
+uv run bh reencrypt --config registry.yaml           # CLI, dry-run по умолчанию
+uv run bh reencrypt --config registry.yaml --apply   # только с владельцем
+```
+
+- CLI `bh reencrypt` поддерживает `--project` (повторяемый), `--json`,
+  `--dry-run/--apply`; пароль выбирается по `pass_v` снимка
+  (`ARCHIVE_PASSPHRASE` / `ARCHIVE_PASSPHRASE_V<n>`).
+- Orphan-бандлы (`not referenced by live INDEX`) по умолчанию пропускаются;
+  их перенос в `_trash` — только явный owner-гейт
+  `--trash-orphans --apply --yes` (у скрипта `--trash-orphans --apply --yes`).
+- Юниты: `deploy/systemd/cryo-box-reencrypt.service` (dry-run) и
+  `cryo-box-reencrypt-apply.service` (apply), оба читают секреты через systemd.
+- После прогона `scripts/bundle_inventory.sh` должен показать 0 открытых
+  bundle; restore/drill затронутых снимков — green.
+- Ошибка на объекте оставляет plain на месте; повторный прогон проверяет уже
+  загруженный `.bundle.7z` и доводит метаданные и `_trash`.
+
 ---
 
 ## 7. Восстановление
@@ -227,9 +254,11 @@ bh restore example-app --dest /tmp/restore --check
 
 Внутри: `LATEST` → скачать объекты `files[]` (все слои и bundle) + sidecar
 каждого `.7z` → `sha256sum -c` → безопасная проверка имён → `7z x -p` в `tree/`
-→ для `repo_*.bundle.7z` распаковать и `git clone <bundle> repo/` (legacy
-plain bundle клонируется напрямую) → `check_cmd` в `tree/` (если `--check` или
-`bh drill`).
+→ для `repo_*.bundle.7z` распаковать, собрать цепочку инкрементов по
+prerequisite-хэшам (base-бандлы с того же таргета, свой sidecar/пароль версии),
+`git clone` полного + `git fetch`/`reset --hard FETCH_HEAD` каждого инкремента
+(legacy plain bundle клонируется напрямую) → `check_cmd` в `tree/` (если `--check`
+или `bh drill`).
 
 Вручную, если CLI недоступен:
 

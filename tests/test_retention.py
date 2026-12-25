@@ -28,6 +28,7 @@ def _entry(
     payload: bytes = b"data",
     *,
     files: tuple[str, ...] = (),
+    bundle_base: str | None = None,
 ) -> IndexEntry:
     return IndexEntry(
         snapshot=snapshot,
@@ -36,6 +37,7 @@ def _entry(
         bytes=len(payload),
         target="disk",
         files=files,
+        bundle_base=bundle_base,
     )
 
 
@@ -69,22 +71,109 @@ def _write_snapshot(root: Path, snapshot: str, payload: bytes = b"data") -> None
 def _write_index(root: Path, entries: list[IndexEntry]) -> None:
     lines = []
     for entry in entries:
-        lines.append(
-            json.dumps(
-                {
-                    "version": 1,
-                    "snapshot": entry.snapshot,
-                    "target": "disk",
-                    "status": "ok",
-                    "verified_at": entry.verified_at.isoformat().replace("+00:00", "Z"),
-                    "sha256": entry.sha256,
-                    "bytes": entry.bytes,
-                    "deleted": False,
-                    "files": list(entry.files),
-                }
+        raw: dict[str, object] = {
+            "version": 1,
+            "snapshot": entry.snapshot,
+            "target": "disk",
+            "status": "ok",
+            "verified_at": entry.verified_at.isoformat().replace("+00:00", "Z"),
+            "sha256": entry.sha256,
+            "bytes": entry.bytes,
+            "deleted": False,
+            "files": list(entry.files),
+        }
+        if entry.bundle_base is not None:
+            raw["bundle_base"] = entry.bundle_base
+        lines.append(json.dumps(raw))
+    (root / "INDEX.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _write_bundle(root: Path, head: str, payload: bytes) -> str:
+    name = f"repo_{head[:7]}.bundle.7z"
+    (root / name).write_bytes(payload)
+    (root / f"{name}.sha256").write_text(
+        f"{hashlib.sha256(payload).hexdigest()}  {name}\n", encoding="utf-8"
+    )
+    return name
+
+
+def test_prune_protects_incremental_bundle_base_chain(tmp_path: Path) -> None:
+    store, root = _store(tmp_path)
+    heads = {name: char * 40 for name, char in zip("abcde", "abcde", strict=True)}
+    layout = (
+        ("a", 12, None),
+        ("b", 11, "a"),
+        ("c", 0, "b"),
+        ("d", 1, None),
+        ("e", 2, None),
+    )
+    entries: list[IndexEntry] = []
+    for name, age, base in layout:
+        head = heads[name]
+        snapshot = f"demo_{compact_utc(MOMENT - timedelta(days=age))}_g{head[:7]}"
+        payload = f"data-{name}".encode()
+        _write_snapshot(root, snapshot, payload)
+        _write_bundle(root, head, f"bundle-{name}".encode())
+        entries.append(
+            _entry(
+                snapshot,
+                MOMENT - timedelta(days=age),
+                payload,
+                bundle_base=heads[base] if base else None,
             )
         )
-    (root / "INDEX.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _write_index(root, entries)
+
+    result = prune_target(
+        store,
+        project="demo",
+        policy=_policy(daily=1, weekly=1, monthly=1),
+        now=MOMENT,
+        apply=True,
+        keep_min=3,
+        max_age_hours=900,
+    )
+
+    assert result.status == "ok"
+    assert len(result.delete) == 2
+    for name, head in heads.items():
+        assert (root / f"repo_{head[:7]}.bundle.7z").is_file(), name
+
+
+def test_prune_aborts_when_incremental_base_is_missing(tmp_path: Path) -> None:
+    store, root = _store(tmp_path)
+    newer = "a" * 40
+    missing_base = "f" * 40
+    entries: list[IndexEntry] = []
+    for name, age, base in (("a", 0, missing_base), ("b", 1, None), ("c", 2, None)):
+        head = (name * 40) if name != "a" else newer
+        snapshot = f"demo_{compact_utc(MOMENT - timedelta(days=age))}_g{head[:7]}"
+        payload = f"data-{name}".encode()
+        _write_snapshot(root, snapshot, payload)
+        if name != "a":
+            _write_bundle(root, head, f"bundle-{name}".encode())
+        else:
+            (root / f"repo_{head[:7]}.bundle.7z").write_bytes(b"bundle-a")
+            (root / f"repo_{head[:7]}.bundle.7z.sha256").write_text(
+                f"{hashlib.sha256(b'bundle-a').hexdigest()}  repo_{head[:7]}.bundle.7z\n",
+                encoding="utf-8",
+            )
+        entries.append(_entry(snapshot, MOMENT - timedelta(days=age), payload, bundle_base=base))
+    _write_index(root, entries)
+
+    result = prune_target(
+        store,
+        project="demo",
+        policy=_policy(daily=1, weekly=1, monthly=1),
+        now=MOMENT,
+        apply=True,
+        keep_min=3,
+        max_age_hours=900,
+    )
+
+    assert result.status == "abort"
+    assert result.reason is not None and "bundle chain missing" in result.reason
+    assert (root / f"{entries[0].snapshot}.7z").is_file()
 
 
 def test_gfs_select_keeps_daily_weekly_monthly_and_minimum() -> None:

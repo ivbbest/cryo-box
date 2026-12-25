@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 from .registry import Registry, storage_name
-from .retention import parse_index_all, snapshot_bundle_name
+from .retention import IndexEntry, parse_index_all, snapshot_bundle_name
 from .transport import TargetStore, TransportError
 
 
@@ -23,6 +24,15 @@ class BundleRow:
     name: str
     referenced: bool
     encrypted: bool
+    pass_v: int = 1
+
+
+def _entry_bundles(entry: IndexEntry) -> set[str]:
+    names = {name for name in entry.files if name.endswith(".bundle")}
+    derived = snapshot_bundle_name(entry.snapshot, encrypted=False)
+    if derived is not None:
+        names.add(derived)
+    return names
 
 
 def live_bundle_references(index_payload: str) -> set[str]:
@@ -35,11 +45,21 @@ def live_bundle_references(index_payload: str) -> set[str]:
     for entry in parse_index_all(index_payload):
         if entry.deleted:
             continue
-        references.update(name for name in entry.files if name.endswith(".bundle"))
-        derived = snapshot_bundle_name(entry.snapshot, encrypted=False)
-        if derived is not None:
-            references.add(derived)
+        references.update(_entry_bundles(entry))
     return references
+
+
+def live_bundle_pass_versions(index_payload: str) -> dict[str, int]:
+    """``pass_v`` of the newest live INDEX entry that references each bundle."""
+    newest: dict[str, tuple[datetime, int]] = {}
+    for entry in parse_index_all(index_payload):
+        if entry.deleted:
+            continue
+        for name in _entry_bundles(entry):
+            current = newest.get(name)
+            if current is None or entry.verified_at >= current[0]:
+                newest[name] = (entry.verified_at, entry.pass_v)
+    return {name: pass_v for name, (_moment, pass_v) in newest.items()}
 
 
 def classify(
@@ -50,6 +70,7 @@ def classify(
 ) -> list[BundleRow]:
     """Plain bundles in one target listing, marked referenced/orphan."""
     references = live_bundle_references(index_payload)
+    pass_versions = live_bundle_pass_versions(index_payload)
     present = set(names)
     rows: list[BundleRow] = []
     for name in sorted(names):
@@ -63,6 +84,7 @@ def classify(
                 name=name,
                 referenced=name in references,
                 encrypted=f"{stem}.bundle.7z" in present,
+                pass_v=pass_versions.get(name, 1),
             )
         )
     return rows

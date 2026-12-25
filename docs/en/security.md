@@ -19,7 +19,7 @@
 | Our own bug (prune deleted too much) | medium | guard, dry-run, `_trash`, versioning |
 | Leak through logs/artifacts | medium | masking, ban on data-carrying artifacts |
 | Insider/collaborator | low | private repo, environments with review |
-| Cloud compromise | medium | the tree **and `repo_*.bundle.7z`** are encrypted before upload, a second copy exists; plain legacy bundles are being closed by T-BUNDLE-2 (§3.5) |
+| Cloud compromise | medium | the tree **and `repo_*.bundle.7z`** are encrypted before upload, a second copy exists; plain legacy bundles are re-encrypted by T-BUNDLE-2 (§3.5) |
 
 **Private names in git (T-SEC-3-06, D-056).** The private history and commits
 may contain registry project names; that history is never published. The public
@@ -151,11 +151,16 @@ behaviour only for the duration of diagnostics; `bh validate` prints a
 warning and `--strict` fails. A rollback is not the norm: snapshots taken in
 this mode contain open history again.
 
-Residual risk: **already published** plain bundles (88 in the clouds, 23 on
-the local disk target as of 2026-11-06) are not deleted. That is T-BUNDLE-2 —
-a dry-run inventory and deletion only with owner confirmation (invariants 3
-and 8). Until T-BUNDLE-2 completes, an account compromise still reveals the
-old history.
+Residual risk: **already published** plain bundles: the 2026-12-01 inventory
+found 120 `repo_*.bundle` objects in 9 projects — all referenced by live
+`INDEX.jsonl` entries, 0 orphans, no encrypted twins; no new ones appeared over
+the previous two weeks. That is T-BUNDLE-2: re-encrypt into
+`repo_<sha7>.bundle.7z` (dry-run by default, round-trip and sidecar
+verification, INDEX/LATEST reference rewrite, then the plain object and its
+sidecar move to `_trash/<run_id>/`; purge stays separate). The tool is
+implemented, but running it on real targets and any deletion happen only with
+owner confirmation (invariants 3 and 8). Until T-BUNDLE-2 completes, an
+account compromise still reveals the old history.
 
 ---
 

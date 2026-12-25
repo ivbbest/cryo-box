@@ -228,6 +228,25 @@ scripts/cloud_status.sh             # bh status --remote without env in the sess
 - Delivery check: `scripts/cloud_status.sh`; `ok` on `s3` and `mail` with the
   same snapshot.
 
+### 6.3 Re-encrypting legacy bundles (T-BUNDLE-2)
+
+Already published plain `repo_<sha7>.bundle` objects are re-encrypted into
+`repo_<sha7>.bundle.7z` without losing history: dry-run by default, round-trip
+and sidecar verification, INDEX/LATEST reference rewrite, then the plain object
+and its sidecar move to `_trash/<run_id>/` (purge stays separate).
+
+```bash
+scripts/bundle_reencrypt.sh            # dry-run through systemd, no secrets in the session
+scripts/bundle_reencrypt.sh --apply    # owner only; report per object
+```
+
+- Units: `deploy/systemd/cryo-box-reencrypt.service` (dry-run) and
+  `cryo-box-reencrypt-apply.service` (apply); both load credentials via systemd.
+- After the run `scripts/bundle_inventory.sh` must report 0 plain bundles;
+  restore/drill of the affected snapshots is green.
+- A failed object leaves the plain bundle in place; a retry verifies the
+  already uploaded `.bundle.7z` and finishes metadata and `_trash`.
+
 ---
 
 ## 7. Restore
@@ -239,9 +258,12 @@ bh restore example-app --dest /tmp/restore --check
 
 Under the hood: read `LATEST` → download the `files[]` objects (all layers +
 the bundle) with a sidecar for every `.7z` → `sha256sum -c` → safe name
-checks → `7z x -p` into `tree/` → for `repo_*.bundle.7z` unpack it and
-`git clone <bundle> repo/` (a legacy plain bundle clones directly) →
-`check_cmd` in `tree/` (with `--check` or `bh drill`).
+checks → `7z x -p` into `tree/` → for `repo_*.bundle.7z` unpack it, follow the
+incremental chain via prerequisite hashes in the headers (base bundles come
+from the same target with their own sidecar and versioned passphrase),
+`git clone` the full bundle then `git fetch`/`reset --hard FETCH_HEAD` each
+increment (a legacy plain bundle clones directly) → `check_cmd` in `tree/`
+(with `--check` or `bh drill`).
 
 Manually, if the CLI is unavailable:
 

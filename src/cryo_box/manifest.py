@@ -167,6 +167,16 @@ def build_manifest(
         )
         if bundle:
             manifest["bundle"] = bundle
+            base = next(
+                (
+                    str(extra["base_head"])
+                    for extra in extra_entries
+                    if extra.get("file") == bundle and extra.get("base_head")
+                ),
+                None,
+            )
+            if base:
+                manifest["bundle_base"] = base
     manifest["files"] = [str(entry["file"]) for entry in entries] + [
         str(extra["file"]) for extra in extra_entries if extra.get("file")
     ]

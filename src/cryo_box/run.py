@@ -21,7 +21,7 @@ from cryo_box.archive import (
     list_archive,
 )
 from cryo_box.clock import Clock, iso_utc, utc_now
-from cryo_box.gitsnapshot import create_bundle, git_head, git_is_dirty
+from cryo_box.gitsnapshot import create_bundle, git_head, git_is_dirty, resolve_commit
 from cryo_box.lock import ProjectBusyError, project_lock
 from cryo_box.logs import log_event
 from cryo_box.manifest import (
@@ -235,6 +235,7 @@ def _publish(
         "targets": ok_names,
         "files": [str(item) for item in raw_files] if isinstance(raw_files, list) else [],
         "bundle": manifest.get("bundle"),
+        "bundle_base": manifest.get("bundle_base"),
         "git": {
             "head": manifest.get("git_head"),
             "dirty": manifest.get("git_dirty"),
@@ -460,6 +461,26 @@ def run_project(
         )
 
 
+def _previous_base_head(
+    repo: Path,
+    previous: dict[str, object] | None,
+    receiving_targets: tuple[str, ...],
+) -> str | None:
+    """Resolve the last delivered git head when the repo can chain from it."""
+    if previous is None:
+        return None
+    if not set(receiving_targets).issubset(delivered_targets(previous)):
+        return None
+    snapshot = str(previous.get("snapshot") or "")
+    marker = "_g"
+    if marker not in snapshot:
+        return None
+    short = snapshot.rsplit(marker, 1)[1]
+    if len(short) != 7 or any(char not in "0123456789abcdef" for char in short):
+        return None
+    return resolve_commit(repo, short)
+
+
 def _run_locked(
     *,
     project_name: str,
@@ -570,7 +591,12 @@ def _run_locked(
 
         bundle = None
         if scan.git_requested:
-            bundle = create_bundle(Path(scan.root), outbox)
+            base_head = _previous_base_head(
+                Path(scan.root),
+                previous,
+                selected_targets or tuple(project.targets),
+            )
+            bundle = create_bundle(Path(scan.root), outbox, base_head=base_head)
         head = bundle.head if bundle is not None else git_head(Path(scan.root))
         dirty = (
             bundle.dirty if bundle is not None else git_is_dirty(Path(scan.root), missing_ok=True)
@@ -643,16 +669,17 @@ def _run_locked(
                 )
             bundle_hashes = hash_file(bundle_path)
             write_sidecar(bundle_path)
-            extras.append(
-                {
-                    "file": bundle_path.name,
-                    "sha256": bundle_hashes.sha256,
-                    "md5": bundle_hashes.md5,
-                    "bytes": bundle_hashes.size,
-                    "head": bundle.head,
-                    "kind": kind,
-                }
-            )
+            extra: dict[str, object] = {
+                "file": bundle_path.name,
+                "sha256": bundle_hashes.sha256,
+                "md5": bundle_hashes.md5,
+                "bytes": bundle_hashes.size,
+                "head": bundle.head,
+                "kind": kind,
+            }
+            if bundle.base_head is not None:
+                extra["base_head"] = bundle.base_head
+            extras.append(extra)
 
         manifest = build_manifest(
             project=project_name,

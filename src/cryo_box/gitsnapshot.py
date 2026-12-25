@@ -31,6 +31,7 @@ class BundleResult:
     path: Path
     verified: bool
     dirty: bool
+    base_head: str | None = None
 
 
 def _git_executable(git: str | None) -> str:
@@ -104,15 +105,34 @@ def git_is_dirty(repo: Path, *, missing_ok: bool = False) -> bool:
     return bool(result.stdout.strip())
 
 
+def resolve_commit(repo: Path, revision: str, *, git: str | None = None) -> str | None:
+    """Resolve a revision to a full commit hash, or return None."""
+    result = _run(repo, ["rev-parse", "--verify", f"{revision}^{{commit}}"], git=git)
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return value or None
+
+
+def _is_ancestor(repo: Path, base: str, head: str, *, git: str | None = None) -> bool:
+    result = _run(repo, ["merge-base", "--is-ancestor", base, head], git=git)
+    return result.returncode == 0
+
+
 def create_bundle(
     repo: Path,
     destination_dir: Path,
     *,
     git: str | None = None,
+    base_head: str | None = None,
 ) -> BundleResult | None:
     """Create and verify repo_<sha7>.bundle.
 
-    Returns None when the project is not a git repository or has no commits.
+    With an ancestor ``base_head`` only ``base_head..HEAD`` is packed, giving
+    a chain of incremental bundles; otherwise (first snapshot, same head,
+    unknown base or failed incremental command) a full ``--all`` bundle is
+    written so legacy readers keep working. Returns None when the project is
+    not a git repository or has no commits.
     """
     repo = repo.resolve()
     if not is_git_repo(repo):
@@ -126,7 +146,31 @@ def create_bundle(
     destination_dir.mkdir(parents=True, exist_ok=True)
     bundle = destination_dir / f"repo_{short_head}.bundle"
 
-    created = _run(repo, ["bundle", "create", str(bundle), "--all"], git=git, timeout=3600.0)
+    resolved_base = resolve_commit(repo, base_head, git=git) if base_head else None
+    use_base = (
+        resolved_base is not None
+        and resolved_base != head
+        and _is_ancestor(repo, resolved_base, head, git=git)
+    )
+    if use_base:
+        bundle.unlink(missing_ok=True)
+        assert resolved_base is not None
+        created = _run(
+            repo,
+            ["bundle", "create", str(bundle), f"{resolved_base}..HEAD"],
+            git=git,
+            timeout=3600.0,
+        )
+        if created.returncode != 0:
+            use_base = False
+            bundle.unlink(missing_ok=True)
+    if not use_base:
+        created = _run(
+            repo,
+            ["bundle", "create", str(bundle), "--all"],
+            git=git,
+            timeout=3600.0,
+        )
     if created.returncode != 0:
         raise GitError(f"git bundle create failed: {created.stderr.strip()}")
 
@@ -140,4 +184,5 @@ def create_bundle(
         path=bundle,
         verified=True,
         dirty=git_is_dirty(repo),
+        base_head=resolved_base if use_base else None,
     )

@@ -267,8 +267,15 @@ Runtime-зависимости — ровно три: `typer`, `pydantic`, `pyya
 
 - Этапы 0–6: фундамент, ядро снимка, транспорт, очередь и retention,
   workflows, документация, локальная лаборатория.
-- Git-история шифруется в `repo_<sha7>.bundle.7z`; новые снимки больше не
-  выкладывают открытый bundle (старые объекты ждут очистки, T-BUNDLE-2).
+- Git-история шифруется в `repo_<sha7>.bundle.7z`: первый снимок полный,
+  следующие — инкремент от head прошлого доставленного снимка; restore
+  собирает цепочку, prune держит base-бандлы. Новые снимки больше не
+  выкладывают открытый bundle. Для уже выложенных legacy-bundle реализована
+  перешифровка: dry-run по умолчанию, проверка round-trip и sidecar, затем
+  plain-объект уносится в обратимое `_trash`; применение — с владельцем
+  (T-BUNDLE-2).
+- Версии passphrase: номер версии (`pass_v`) пишется в манифест и
+  `LATEST.json`; restore/drill выбирают старый пароль по версии снимка.
 - Проверяемая доставка: sidecar, `sha256`, INDEX read-back, ETag/размер.
 - Безопасный restore/drill в карантине, `check_cmd` в очищенном env.
 - Retention с guard и `_trash`; prune по умолчанию dry-run.
@@ -282,10 +289,10 @@ Runtime-зависимости — ровно три: `typer`, `pydantic`, `pyya
 | Public export | публичный репозиторий собирается по тегам из private | готово |
 | Release automation | Conventional Commits → release PR → тег → экспорт | готово |
 | Free-plan | без environments на private; light drill; watch 6 ч | готово |
-| Legacy bundles | старые открытые bundle ждут очистки после drill | ждёт владельца |
-| Passphrase | версии и ротация | план |
-| External disk | проверка реальной точки монтирования | ждёт диск |
-| Prune | первый `--apply` после drill с каждого таргета | после 2026-11-15 |
+| Legacy bundles | перешифровка 120 открытых bundle (dry-run, verify/sidecar, `_trash`) | инструмент готов, прогон — с владельцем |
+| Passphrase | версии `pass_v`, выбор старого ключа в restore/drill | готово |
+| External disk | копия на `D:` (robocopy без mountpoint) | ждёт подключения диска |
+| Prune | первый `--apply` после drill с каждого таргета | ждёт владельца |
 | Alerting | уведомления о падении плановых прогонов | готово |
 | Supply chain | CodeQL, dependency review, аудит зависимостей | готово |
 
@@ -293,9 +300,9 @@ Runtime-зависимости — ровно три: `typer`, `pydantic`, `pyya
 
 ```mermaid
 flowchart LR
-    Done["Сделано:<br/>ядро, транспорт,<br/>retention, workflows, lab"] --> Now["Сейчас:<br/>GitHub hardening,<br/>public export,<br/>release by tag"]
-    Now --> Next["Дальше:<br/>legacy bundle cleanup,<br/>passphrase rotation,<br/>external disk,<br/>prune apply"]
-    Next --> Later["Позже:<br/>incremental bundle,<br/>index sharding,<br/>CodeQL,<br/>container packaging"]
+    Done["Сделано:<br/>ядро, транспорт,<br/>retention, workflows, lab,<br/>public export, CodeQL,<br/>passphrase, incremental bundle"] --> Now["Сейчас:<br/>release v0.2.0,<br/>T-BUNDLE-2 на таргетах,<br/>внешний диск"]
+    Now --> Next["Дальше:<br/>prune --apply после drill,<br/>мониторинг и ротация ключей"]
+    Next --> Later["Позже:<br/>index sharding,<br/>container packaging"]
 ```
 
 ## 13. Как изучать код

@@ -543,6 +543,14 @@ class TargetStore:
         """Append INDEX.jsonl and write LATEST.json/RESTORE.md."""
         raw_files = latest.get("files")
         entry_files = [str(name) for name in raw_files] if isinstance(raw_files, list) else []
+        raw_pass_v = latest.get("pass_v", 1)
+        pass_v = (
+            raw_pass_v
+            if isinstance(raw_pass_v, int)
+            and not isinstance(raw_pass_v, bool)
+            and 1 <= raw_pass_v <= 9
+            else 1
+        )
         entry = {
             "version": 1,
             "snapshot": snapshot,
@@ -553,7 +561,15 @@ class TargetStore:
             "bytes": bytes_arch,
             "deleted": False,
             "files": entry_files,
+            "pass_v": pass_v,
         }
+        raw_base = latest.get("bundle_base")
+        if (
+            isinstance(raw_base, str)
+            and len(raw_base) in {40, 64}
+            and all(char in "0123456789abcdef" for char in raw_base.lower())
+        ):
+            entry["bundle_base"] = raw_base.lower()
         try:
             existing = self.read_text("INDEX.jsonl") or ""
             previous_lines = [line for line in existing.splitlines() if line.strip()]

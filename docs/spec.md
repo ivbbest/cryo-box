@@ -128,8 +128,13 @@ projects:
   _trash/<run_id>/
 ```
 
-`repo_<sha7>.bundle.7z` — полная git-история, упакованная тем же passphrase,
-что и дерево (AES-256, `-mhe=on`). Новый снимок не содержит открытого
+`repo_<sha7>.bundle.7z` — git-история, упакованная тем же passphrase, что и
+дерево (AES-256, `-mhe=on`). Первый снимок (или fallback при не-предке/ошибке)
+несёт полную историю; следующие — инкремент `base..HEAD` от head предыдущего
+доставленного снимка, с base-хэшем в `LATEST.bundle_base`/`INDEX.bundle_base`
+и цепочкой в заголовках bundle. Restore идёт по цепочке (clone полного,
+затем `fetch`+`reset` инкрементов), prune защищает всю цепочку base-бандлов,
+legacy-полные bundle читаются как раньше. Новый снимок не содержит открытого
 `repo_<sha7>.bundle`; читатели (restore/drill/prune) принимают оба имени.
 Снимки до T-BUNDLE-1 остаются восстановимыми через legacy-имя.
 Целостность проверяется по собственному `.sha256`; для текущего снимка
@@ -185,7 +190,7 @@ example-app_20261101T101530Z_g1a2b3c4.7z
 ```
 Guard считает свежесть по `verified_at`, не по имени файла.
 
-**LATEST.json:** `{project, snapshot, verified_at, targets[], files[], bundle, git, bytes}` — то, что читают restore и watch. `files` перечисляет все объекты снимка (включая слои и git bundle), поэтому restore не угадывает имена. `bundle` хранит фактическое имя объекта: `repo_<sha7>.bundle.7z` для новых снимков или legacy `repo_<sha7>.bundle`. В манифесте `extras[].kind` равен `git-bundle-encrypted` или `git-bundle`.
+**LATEST.json:** `{project, snapshot, verified_at, targets[], files[], bundle, bundle_base, git, bytes}` — то, что читают restore и watch. `files` перечисляет все объекты снимка (включая слои и git bundle), поэтому restore не угадывает имена. `bundle` хранит фактическое имя объекта: `repo_<sha7>.bundle.7z` для новых снимков или legacy `repo_<sha7>.bundle`; `bundle_base` — полный base-хэш инкремента (для полного bundle отсутствует). В манифесте `extras[].kind` равен `git-bundle-encrypted` или `git-bundle`, `extras[].base_head` — base инкремента.
 
 ---
 
@@ -196,8 +201,10 @@ Guard считает свежесть по `verified_at`, не по имени �
 1. preflight: 7z/git проверяются при старте (`bh doctor` — отдельная команда; `bh run` не вызывает его автоматически)
 2. scan по include/exclude → список файлов
 3. pre-check секретов: путь матчит secret_patterns → ABORT (exit 2)
-4. git bundle create repo_<sha7>.bundle --all; затем encrypt → repo_<sha7>.bundle.7z
-   (plain bundle удаляется из outbox); `bundle_encryption: plain` — только откат
+4. git bundle: первый/fallback — `create --all`; если head предыдущего
+   доставленного снимка — предок текущего, `create <base>..HEAD` (инкремент);
+   затем encrypt → `repo_<sha7>.bundle.7z` (plain удаляется из outbox);
+   `bundle_encryption: plain` — только откат
 5. 7z по списку @files.txt → outbox/
 6. локальный тест: 7z t + sha256 + md5 + **count-check** (файлов в архиве == pre-scan)
 7. TOCTOU: повторный scan после архивации; расхождение `tree_hash` → red, outbox
@@ -237,7 +244,9 @@ purge _trash, у которого возраст run_id > 7 дней
 `RETENTION.json` пишется и в dry-run: это план/аудит, а не удаление. `bh prune`
 без `--apply` не перемещает и не удаляет объекты. Для снимка в `_trash`
 переносится пара `repo_<sha7>.bundle.7z` + sidecar (или legacy `.bundle` +
-sidecar), если тот же head не нужен оставленным снимкам. `prune_schedule` в v1 —
+sidecar), если тот же head не нужен оставленным снимкам; base-бандлы цепочки
+инкрементов оставленных снимков защищаются рекурсивно, а missing base —
+fail-closed abort. `prune_schedule` в v1 —
 справочное поле: расписание задаёт внешний таймер, `bh run` prune не вызывает.
 
 ---
@@ -261,8 +270,11 @@ bh restore example-app --dest /tmp/restore
 2. Скачать архив, bundle и все sidecar.
 3. `sha256sum -c` для каждого объекта; для текущего снимка сверить `LATEST.sha256`.
 4. `7z x -p` для дерева (пароль — stdin-prompt, не argv).
-5. Распаковать `repo_<sha7>.bundle.7z` тем же `7z x` и выполнить
-   `git clone <bundle> .` (legacy plain `repo_<sha7>.bundle` клонируется напрямую).
+5. Распаковать `repo_<sha7>.bundle.7z` тем же `7z x`; собрать цепочку по
+   prerequisite-хэшам в заголовках (base-бандлы качаются с того же таргета и
+   проверяются своими sidecar, пароль — по `pass_v` из INDEX), выполнить
+   `git clone` полного bundle и `fetch`+`reset --hard FETCH_HEAD` каждого
+   инкремента (legacy plain `repo_<sha7>.bundle` клонируется напрямую).
    **Никогда не распаковывать поверх рабочего каталога** — только в пустой карантин.
 6. Проверки проекта (тесты, линтеры, сборка — задаются в реестре как `check_cmd`).
 

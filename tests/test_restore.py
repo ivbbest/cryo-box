@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from cryo_box.restore import RestoreError, restore_project
 from cryo_box.run import run_project
 
 SEVEN_ZIP = find_seven_zip() if shutil.which("7zz") or shutil.which("7z") else None
+GIT = shutil.which("git")
 pytestmark = pytest.mark.skipif(SEVEN_ZIP is None, reason="7z/7zz is not installed")
 PASSWORD = "test-passphrase-not-real"
 MOMENT = datetime(2026, 11, 3, 12, 0, 0, tzinfo=UTC)
@@ -27,6 +29,147 @@ class FixedClock:
 
     def now(self) -> datetime:
         return self.moment
+
+
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
+
+
+def _init_git_project(root: Path) -> str:
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    assert GIT is not None
+    _git(root, "init", "-q")
+    _git(root, "config", "user.name", "Restore Test")
+    _git(root, "config", "user.email", "restore@example.invalid")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "first")
+    return _git(root, "rev-parse", "HEAD")
+
+
+@pytest.mark.skipif(GIT is None, reason="git is not installed")
+def test_restore_follows_incremental_bundle_chain(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    head1 = _init_git_project(root)
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    project = Project(path=str(root), include=["src/**", ".git"], targets=["disk"])
+    targets = {"disk": LocalTarget(type="local", path=str(disk), enabled="always")}
+
+    first = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert first.status == "green"
+    (root / "src" / "main.py").write_text("print(2)\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "second")
+    head2 = _git(root, "rev-parse", "HEAD")
+    second = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        clock=FixedClock(MOMENT.replace(minute=1)),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert second.status == "green"
+    latest = json.loads((disk / "demo" / "LATEST.json").read_text(encoding="utf-8"))
+    assert latest["bundle"] == f"repo_{head2[:7]}.bundle.7z"
+    assert latest["bundle_base"] == head1
+    assert (disk / "demo" / f"repo_{head1[:7]}.bundle.7z").is_file()
+    index_lines = (disk / "demo" / "INDEX.jsonl").read_text(encoding="utf-8").splitlines()
+    assert json.loads(index_lines[-1])["bundle_base"] == head1
+
+    restored = restore_project(
+        "demo",
+        project,
+        targets,
+        destination=tmp_path / "restore",
+        passphrase=PASSWORD,
+        seven_zip=SEVEN_ZIP,
+    )
+
+    assert restored.snapshot == second.snapshot
+    assert restored.bundle == "cloned"
+    assert _git(tmp_path / "restore" / "repo", "rev-parse", "HEAD") == head2
+    assert (tmp_path / "restore" / "repo" / "src" / "main.py").read_text(
+        encoding="utf-8"
+    ) == "print(2)\n"
+
+
+@pytest.mark.skipif(GIT is None, reason="git is not installed")
+def test_restore_incremental_chain_uses_each_snapshot_passphrase(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    head1 = _init_git_project(root)
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    project = Project(path=str(root), include=["src/**", ".git"], targets=["disk"])
+    targets = {"disk": LocalTarget(type="local", path=str(disk), enabled="always")}
+    old_password = "old-passphrase-not-real"
+
+    first = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=old_password,
+        targets=targets,
+        environ={"ARCHIVE_PASSPHRASE_VERSION": "1"},
+        clock=FixedClock(MOMENT),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert first.status == "green"
+    (root / "src" / "main.py").write_text("print(2)\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "second")
+    head2 = _git(root, "rev-parse", "HEAD")
+    second = run_project(
+        "demo",
+        project,
+        Defaults(),
+        Paths(tmp_path / "cache"),
+        passphrase=PASSWORD,
+        targets=targets,
+        environ={"ARCHIVE_PASSPHRASE_VERSION": "2"},
+        clock=FixedClock(MOMENT.replace(minute=1)),
+        seven_zip=SEVEN_ZIP,
+    )
+    assert second.status == "green"
+    assert head1 != head2
+    latest = json.loads((disk / "demo" / "LATEST.json").read_text(encoding="utf-8"))
+    assert latest["pass_v"] == 2
+    assert latest["bundle_base"] == head1
+
+    restored = restore_project(
+        "demo",
+        project,
+        targets,
+        destination=tmp_path / "restore",
+        environ={
+            "ARCHIVE_PASSPHRASE_VERSION": "2",
+            "ARCHIVE_PASSPHRASE": PASSWORD,
+            "ARCHIVE_PASSPHRASE_V1": old_password,
+        },
+        seven_zip=SEVEN_ZIP,
+    )
+
+    assert restored.bundle == "cloned"
+    assert _git(tmp_path / "restore" / "repo", "rev-parse", "HEAD") == head2
 
 
 def test_restore_falls_back_to_the_next_target(tmp_path: Path) -> None:

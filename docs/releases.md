@@ -4,6 +4,26 @@ The public tree is a generated mirror: a release is one export commit cut from
 a private tag, and the notes below are written for this repository rather than
 copied from the private changelog (D-050).
 
+## 0.2.0 — 2026-12-25
+
+- release versioning: release-please updates `pyproject.toml`,
+  `src/cryo_box/__init__.py` and `uv.lock` together with the manifest, and a
+  consistency test fails when they drift (the `uv.lock` JSONPath works at
+  runtime);
+- legacy git bundle re-encryption: dry-run by default, round-trip and sidecar
+  verification, INDEX/LATEST rewrite and reversible `_trash` for plain bundles;
+  orphan cleanup is owner-gated and `bh reencrypt` is available as a CLI;
+- incremental git bundles: the first snapshot packs full history, later
+  snapshots pack `base..HEAD`; restore follows the base chain and prune keeps
+  its base bundles while complete legacy bundles remain restorable;
+- passphrase versions: re-encryption picks the snapshot's `pass_v` and keeps it
+  in INDEX/LATEST so old snapshots restore with their old key;
+- public release notes: a private export-safe generator drafts
+  `docs/releases.md` from conventional commits while skipping private markers
+  and internal task references; the draft is reviewed before publication;
+- CI: `codeql-action` v4.39.7 and `release-please-action` v5.0.4 pinned by
+  commit SHA.
+
 ## 0.1.3 — 2026-12-21
 
 - passphrase versioning: `ARCHIVE_PASSPHRASE_VERSION` is recorded in the
@@ -38,7 +58,9 @@ First public snapshot.
 - CI: ruff, mypy, pytest, gitleaks, actionlint, CodeQL, dependency audit.
 
 **Кратко по-русски.** Публичное зеркало собирается allowlist-экспортом, а
-notes пишутся здесь руками: `CHANGELOG.md` из тем приватных коммитов не
-публикуется (D-050). В 0.1.0 — шифрованные снимки 7z со sidecar-`sha256`,
-две независимые облачные копии, восстановление в карантин с `check_cmd`,
-GFS-retention с dry-run и `_trash`, лаборатория без облака и CI-гейты.
+notes пишутся здесь после ревью экспорт-безопасного черновика: `CHANGELOG.md`
+из тем приватных коммитов не публикуется (D-050). В 0.1.0 — шифрованные снимки
+7z со sidecar-`sha256`, две независимые облачные копии, восстановление в
+карантин с `check_cmd`, GFS-retention с dry-run и `_trash`, лаборатория без
+облака и CI-гейты; в 0.2.0 — инкрементальные git-bundle, `bh reencrypt` с
+`pass_v` снимка, owner-gated orphan cleanup и генератор release notes.

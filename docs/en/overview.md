@@ -278,8 +278,16 @@ Everything else is the standard library and external CLIs (`7z`, `rclone`,
 
 - Stages 0–6: foundation, snapshot core, transport, queue and retention,
   workflows, documentation, local lab.
-- Git history is encrypted into `repo_<sha7>.bundle.7z`; new snapshots no
-  longer publish a plain bundle (old objects await cleanup, T-BUNDLE-2).
+- Git history is encrypted into `repo_<sha7>.bundle.7z`: the first snapshot is
+  full, later ones are incremental from the previous delivered head; restore
+  follows the chain and prune protects its base bundles. New snapshots no
+  longer publish a plain bundle. Re-encryption of already published legacy
+  bundles is implemented: dry-run by default, round-trip and sidecar
+  verification, then the plain object is moved to reversible `_trash`;
+  running it is owner-gated (T-BUNDLE-2).
+- Passphrase versions: the version number (`pass_v`) is recorded in the
+  manifest and `LATEST.json`; restore/drill select the old password by the
+  snapshot's version.
 - Verifiable delivery: sidecar, `sha256`, INDEX read-back, ETag/size.
 - Safe restore/drill in quarantine, `check_cmd` in a scrubbed env.
 - Retention with a guard and `_trash`; prune is a dry-run by default.
@@ -293,10 +301,10 @@ Everything else is the standard library and external CLIs (`7z`, `rclone`,
 | Public export | the public repository is built from tags of the private one | done |
 | Release automation | Conventional Commits → release PR → tag → export | done |
 | Free plan | no environments on private; light drill; watch every 6 h | done |
-| Legacy bundles | old plain bundles await cleanup after a drill | waiting for the owner |
-| Passphrase | versions and rotation | planned |
-| External disk | verifying the real mount point | waiting for the disk |
-| Prune | the first `--apply` after a drill from every target | after 2026-11-15 |
+| Legacy bundles | re-encrypt 120 plain bundles (dry-run, verify/sidecar, `_trash`) | tool ready, run with the owner |
+| Passphrase | `pass_v` versions, old-key selection in restore/drill | done |
+| External disk | `D:` copy (robocopy when unmounted) | waiting for the disk |
+| Prune | the first `--apply` after a drill from every target | waiting for the owner |
 | Alerting | alerts on failing scheduled runs | done |
 | Supply chain | CodeQL, dependency review, dependency audit | done |
 
@@ -304,9 +312,9 @@ Everything else is the standard library and external CLIs (`7z`, `rclone`,
 
 ```mermaid
 flowchart LR
-    Done["Done:<br/>core, transport,<br/>retention, workflows, lab"] --> Now["Now:<br/>GitHub hardening,<br/>public export,<br/>release by tag"]
-    Now --> Next["Next:<br/>legacy bundle cleanup,<br/>passphrase rotation,<br/>external disk,<br/>prune apply"]
-    Next --> Later["Later:<br/>incremental bundle,<br/>index sharding,<br/>CodeQL,<br/>container packaging"]
+    Done["Done:<br/>core, transport,<br/>retention, workflows, lab,<br/>public export, CodeQL,<br/>passphrase, incremental bundle"] --> Now["Now:<br/>release v0.2.0,<br/>T-BUNDLE-2 on targets,<br/>external disk"]
+    Now --> Next["Next:<br/>prune --apply after a drill,<br/>monitoring and key rotation"]
+    Next --> Later["Later:<br/>index sharding,<br/>container packaging"]
 ```
 
 ## 13. How to study the code

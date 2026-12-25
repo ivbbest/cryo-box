@@ -159,8 +159,8 @@ newest verified snapshot; `INDEX.jsonl` keeps the full list.
 
 ## Status
 
-v0.1.3, early but usable: the engine, transport, retention, restore, queue and
-workflows are covered by 330 tests, including end-to-end runs against a local
+v0.2.0, early but usable: the engine, transport, retention, restore, queue and
+workflows are covered by 344 tests, including end-to-end runs against a local
 S3/WebDAV lab. Interfaces may change before v1.0. Release notes:
 [docs/releases.md](docs/releases.md).
 

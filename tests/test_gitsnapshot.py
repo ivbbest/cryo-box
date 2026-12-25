@@ -77,6 +77,66 @@ def test_broken_fsmonitor_does_not_hide_dirty_tree(tmp_path: Path) -> None:
     assert git_is_dirty(repo) is True
 
 
+def test_incremental_bundle_chains_from_base_head(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path / "repo")
+    base = _git(repo, "rev-parse", "HEAD")
+    first = create_bundle(repo, tmp_path / "first")
+    assert first is not None
+    assert first.base_head is None
+
+    (repo / "src" / "main.py").write_text("print('v2')\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "second")
+    head = _git(repo, "rev-parse", "HEAD")
+    second = create_bundle(repo, tmp_path / "second", base_head=base)
+
+    assert second is not None
+    assert second.head == head
+    assert second.base_head == base
+    assert f"-{base}".encode() in second.path.read_bytes()[:4096]
+
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", str(first.path), str(clone)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(clone), "fetch", str(second.path), "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    _git(clone, "reset", "--hard", "FETCH_HEAD")
+    assert _git(clone, "rev-parse", "HEAD") == head
+
+
+def test_non_ancestor_base_falls_back_to_full_bundle(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path / "repo")
+    main_head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "side")
+    (repo / "side.txt").write_text("side\n", encoding="utf-8")
+    _git(repo, "add", "side.txt")
+    _git(repo, "commit", "-q", "-m", "side")
+    side_head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-")
+
+    bundle = create_bundle(repo, tmp_path / "fallback", base_head=side_head)
+
+    assert bundle is not None
+    assert bundle.head == main_head
+    assert bundle.base_head is None
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", str(bundle.path), str(clone)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert _git(clone, "rev-parse", "HEAD") == main_head
+
+
 def test_bundle_creation_uses_a_long_timeout(tmp_path: Path, monkeypatch) -> None:
     repo = _make_repo(tmp_path / "repo")
     seen: dict[tuple[str, ...], float] = {}

@@ -80,7 +80,18 @@ def sanitize_latest(
     pass_v = data.get("pass_v")
     if isinstance(pass_v, int) and not isinstance(pass_v, bool) and 1 <= pass_v <= 9:
         clean["pass_v"] = pass_v
+    base = data.get("bundle_base")
+    if isinstance(base, str) and _commit_hash(base):
+        clean["bundle_base"] = base.lower()
     return clean
+
+
+def _commit_hash(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) in {40, 64}
+        and all(char in "0123456789abcdef" for char in value.lower())
+    )
 
 
 def is_safe_object_name(name: object) -> bool:
@@ -97,6 +108,8 @@ class IndexEntry:
     target: str
     deleted: bool = False
     files: tuple[str, ...] = ()
+    pass_v: int = 1
+    bundle_base: str | None = None
 
 
 def _entry_files(raw: object) -> tuple[str, ...]:
@@ -177,6 +190,18 @@ def parse_index_all(payload: str) -> tuple[IndexEntry, ...]:
                 continue
             if str(raw.get("status", "ok")) not in {"ok", "pruned"}:
                 continue
+            raw_pass_v = raw.get("pass_v", 1)
+            pass_v = (
+                raw_pass_v
+                if isinstance(raw_pass_v, int)
+                and not isinstance(raw_pass_v, bool)
+                and 1 <= raw_pass_v <= 9
+                else 1
+            )
+            raw_base = raw.get("bundle_base")
+            base = (
+                raw_base.lower() if isinstance(raw_base, str) and _commit_hash(raw_base) else None
+            )
             entries.append(
                 IndexEntry(
                     snapshot=str(raw["snapshot"]),
@@ -186,6 +211,8 @@ def parse_index_all(payload: str) -> tuple[IndexEntry, ...]:
                     target=str(raw.get("target", "")),
                     deleted=bool(raw.get("deleted")),
                     files=_entry_files(raw.get("files")),
+                    pass_v=pass_v,
+                    bundle_base=base,
                 )
             )
         except (json.JSONDecodeError, KeyError, TypeError, ValueError):
@@ -420,6 +447,56 @@ def prune_target(
         dry_run=dry_run,
     )
 
+    kept_bundles: set[str] = set()
+    protected_bases: set[str] = set()
+    if not dry_run:
+        for name in keep:
+            entry = live.get(name)
+            if entry is not None:
+                kept_bundles.update(item for item in entry.files if is_bundle_name(item))
+            for encrypted in (True, False):
+                candidate = snapshot_bundle_name(name, encrypted=encrypted)
+                if candidate is not None:
+                    kept_bundles.add(candidate)
+        base_map: dict[str, set[str]] = {}
+        for entry in parse_index_all(payload):
+            if entry.bundle_base is None:
+                continue
+            bundle_names = {item for item in entry.files if is_bundle_name(item)}
+            for encrypted in (True, False):
+                derived = snapshot_bundle_name(entry.snapshot, encrypted=encrypted)
+                if derived is not None:
+                    bundle_names.add(derived)
+            for item in bundle_names:
+                base_map.setdefault(item, set()).add(entry.bundle_base)
+        queue = list(kept_bundles)
+        while queue:
+            name = queue.pop()
+            for base in base_map.get(name, ()):
+                protected_bases.add(base)
+                for encrypted in (True, False):
+                    candidate = (
+                        f"repo_{base[:7]}.bundle.7z" if encrypted else (f"repo_{base[:7]}.bundle")
+                    )
+                    if candidate not in kept_bundles:
+                        kept_bundles.add(candidate)
+                        queue.append(candidate)
+        missing_bases = sorted(
+            base
+            for base in protected_bases
+            if not ({f"repo_{base[:7]}.bundle.7z", f"repo_{base[:7]}.bundle"} & existing)
+        )
+        if missing_bases:
+            return PruneResult(
+                target=store.name,
+                status="abort",
+                reason=f"bundle chain missing: repo_{missing_bases[0][:7]}",
+                keep=result.keep,
+                delete=result.delete,
+                run_id=run_id,
+                dry_run=False,
+            )
+
     payload_out = {
         "version": 1,
         "project": project,
@@ -453,24 +530,13 @@ def prune_target(
     failed: list[str] = []
     # Bundles are named by git head, not by snapshot: a bundle may be shared
     # by several snapshots (same head) and must survive while any of them is
-    # kept. Both the encrypted and the legacy name are protected.
-    kept_bundles: set[str] = set()
-    for name in keep:
-        entry = live.get(name)
-        if entry is not None:
-            # Entries name the bundle that actually belongs to the snapshot;
-            # a derived name alone would miss a shared bundle listed there.
-            kept_bundles.update(item for item in entry.files if is_bundle_name(item))
-        for encrypted in (True, False):
-            candidate = snapshot_bundle_name(name, encrypted=encrypted)
-            if candidate is not None:
-                kept_bundles.add(candidate)
+    # kept. Incremental bundles additionally protect their whole base chain.
     moved_bundles: set[str] = set()
     deleted_at = iso_utc(now)
     for snapshot in delete:
         entry = live.get(snapshot)
-        names = snapshot_archive_names(entry, existing) if entry is not None else ()
-        archives = [name for name in names if name.endswith(".7z") and name in existing]
+        archive_names = snapshot_archive_names(entry, existing) if entry is not None else ()
+        archives = [name for name in archive_names if name.endswith(".7z") and name in existing]
         if not archives:
             failed.append(f"{snapshot}.7z: archive not found")
             continue

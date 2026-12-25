@@ -31,6 +31,7 @@ from cryo_box.lock import ProjectBusyError, project_lock
 from cryo_box.paths import default_paths
 from cryo_box.queue import PRIORITY_CATCHUP, QueueError, QueueStore
 from cryo_box.redact import redact
+from cryo_box.reencrypt import reencrypt as run_reencrypt
 from cryo_box.registry import (
     RegistryNotFoundError,
     RegistryParseError,
@@ -477,6 +478,111 @@ def queue(
             f"priority={job['priority']} attempts={job['attempts']} "
             f"snapshot={job.get('snapshot') or '-'}"
         )
+
+
+@app.command()
+def reencrypt(
+    config: Annotated[
+        Path,
+        typer.Option("--config", "-c", help="Path to registry.yaml."),
+    ] = Path("registry.yaml"),
+    project: Annotated[
+        list[str] | None,
+        typer.Option("--project", "-p", help="Restrict to a project (repeatable)."),
+    ] = None,
+    apply: Annotated[
+        bool,
+        typer.Option(
+            "--apply/--dry-run",
+            help="Encrypt bundles and update metadata; default is dry-run.",
+        ),
+    ] = False,
+    trash_orphans: Annotated[
+        bool,
+        typer.Option(
+            "--trash-orphans",
+            help="Also move unreferenced plain bundles to _trash (owner-gated).",
+        ),
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Confirm moving orphan bundles with --apply."),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit machine-readable JSON."),
+    ] = False,
+) -> None:
+    """Re-encrypt legacy plain git bundles on configured targets."""
+    try:
+        registry = load_registry(config)
+    except RegistryNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(3) from exc
+    except RegistryParseError as exc:
+        typer.echo(f"invalid registry: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+    if project:
+        unknown = [name for name in project if name not in registry.projects]
+        if unknown:
+            typer.echo(f"unknown project(s): {', '.join(unknown)}", err=True)
+            raise typer.Exit(2)
+
+    if trash_orphans and apply and not yes:
+        typer.confirm(
+            "Move unreferenced orphan bundles to _trash on configured targets?",
+            abort=True,
+        )
+
+    try:
+        rows, errors = run_reencrypt(
+            registry,
+            project_names=project,
+            apply=apply,
+            environ=os.environ,
+            trash_orphans=trash_orphans,
+        )
+    except ArchiveError as exc:
+        typer.echo(f"reencrypt: {exc}", err=True)
+        raise typer.Exit(3) from exc
+
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.action] = counts.get(row.action, 0) + 1
+    failed = [row for row in rows if row.action == "failed"]
+
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "apply": apply,
+                    "trash_orphans": trash_orphans,
+                    "counts": counts,
+                    "rows": [asdict(row) for row in rows],
+                    "errors": errors,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        mode = "apply" if apply else "dry-run"
+        summary = ", ".join(f"{name} {value}" for name, value in sorted(counts.items()))
+        typer.echo(f"bundle re-encryption ({mode}): {summary or 'nothing to do'}")
+        for row in rows:
+            detail = f" — {row.detail}" if row.detail else ""
+            typer.echo(
+                f"  {row.project}/{row.target}: {row.name} -> {row.encrypted_name} "
+                f"{row.action}{detail}"
+            )
+        for error in errors:
+            typer.echo(
+                f"  error: {error['project']}/{error['target']}: {error['error']}",
+                err=True,
+            )
+    if errors or failed:
+        raise typer.Exit(2)
 
 
 @app.command()
