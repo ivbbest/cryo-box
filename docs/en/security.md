@@ -40,14 +40,15 @@ repository plus the export guard is the compensation.
 | — | *Mail offers no scopes: "RO" is a separate app password for revocation/rotation, not a real permission limit* | — | — |
 | `S3_RW_KEY/SECRET` | PM + `secrets.env` | CLI | 90 days |
 | `S3_RO_KEY/SECRET` | GitHub Actions secret | `watch`, `drill` | 90 days |
-| `S3_ADMIN_KEY/SECRET` | PM + `secrets.env`, **local only** | `prune` | 90 days |
+| `S3_ADMIN_KEY/SECRET` | PM + `secrets.env`, **local only** | `prune`, `reencrypt --apply` | 90 days |
 | `TG_BOT_TOKEN` | PM + `secrets.env` + Actions secret | CLI, `watch` | on leak |
 | `GH_DISPATCH_TOKEN` *(optional)* | PM + `secrets.env` | CLI | 90 days, one repository |
 | `OPENCODE_API_KEY` *(optional)* | GitHub Actions secret | agents | as needed |
 
 **Rule:** one key per purpose. A single "universal" key is forbidden.
-`bh run` uses `upload_key_env` (no DeleteObject), `bh prune` uses
-`prune_key_env` (admin, DeleteObject only); these are different target env
+`bh run` uses `upload_key_env` (no DeleteObject), `bh prune` and
+`bh reencrypt --apply` use `prune_key_env` (admin, DeleteObject for `_trash`);
+these are different target env
 variables.
 
 ---
@@ -200,7 +201,7 @@ repository, no server needed.
 | Key | Allowed | Forbidden |
 |---|---|---|
 | `S3_RW` (the machine) | `PutObject`, `AbortMultipartUpload`, `ListBucket`, `GetObject` | `DeleteObject`, `DeleteObjectVersion`, changing the policy |
-| `S3_ADMIN` (prune only) | + `DeleteObject` | changing bucket policy/versioning |
+| `S3_ADMIN` (prune and reencrypt `--apply`) | + `DeleteObject` | changing bucket policy/versioning |
 | `S3_RO` (GitHub) | `GetObject`, `ListBucket` | everything else |
 | Mail app password | WebDAV into its own folder | the account's main password |
 | `GH_DISPATCH` | `repository_dispatch` in one repository | access to code, issues, settings |

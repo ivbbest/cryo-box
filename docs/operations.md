@@ -233,6 +233,8 @@ uv run bh reencrypt --config registry.yaml --apply   # только с влад�
 - CLI `bh reencrypt` поддерживает `--project` (повторяемый), `--json`,
   `--dry-run/--apply`; пароль выбирается по `pass_v` снимка
   (`ARCHIVE_PASSPHRASE` / `ARCHIVE_PASSPHRASE_V<n>`).
+- `reencrypt --apply` двигает plain в `_trash`, поэтому для S3 берёт `prune_key_env`
+  (`S3_ADMIN`); dry-run читает ключом upload/read.
 - Orphan-бандлы (`not referenced by live INDEX`) по умолчанию пропускаются;
   их перенос в `_trash` — только явный owner-гейт
   `--trash-orphans --apply --yes` (у скрипта `--trash-orphans --apply --yes`).

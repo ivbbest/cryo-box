@@ -240,6 +240,8 @@ scripts/bundle_reencrypt.sh            # dry-run through systemd, no secrets in 
 scripts/bundle_reencrypt.sh --apply    # owner only; report per object
 ```
 
+- `reencrypt --apply` moves plain objects to `_trash`, so on S3 it uses
+  `prune_key_env` (`S3_ADMIN`); dry-run uses the upload/read key.
 - Units: `deploy/systemd/cryo-box-reencrypt.service` (dry-run) and
   `cryo-box-reencrypt-apply.service` (apply); both load credentials via systemd.
 - After the run `scripts/bundle_inventory.sh` must report 0 plain bundles;

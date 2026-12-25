@@ -4,6 +4,16 @@ The public tree is a generated mirror: a release is one export commit cut from
 a private tag, and the notes below are written for this repository rather than
 copied from the private changelog (D-050).
 
+## 0.2.1 — 2026-12-25
+
+- bundle re-encryption: `bh reencrypt --apply` now uses the S3 admin
+  credentials for moving plain bundles to `_trash`, respecting least-privilege
+  RW credentials without `DeleteObject`; retrying is idempotent and finalizes
+  an already uploaded `.bundle.7z` after sidecar verification;
+- incremental restore: when a merge range records several git prerequisites,
+  restore follows the recorded `bundle_base` and its chain instead of
+  rejecting the bundle; legacy single-base bundles remain compatible.
+
 ## 0.2.0 — 2026-12-25
 
 - release versioning: release-please updates `pyproject.toml`,

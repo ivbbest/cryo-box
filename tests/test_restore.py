@@ -56,7 +56,12 @@ def _init_git_project(root: Path) -> str:
 @pytest.mark.skipif(GIT is None, reason="git is not installed")
 def test_restore_follows_incremental_bundle_chain(tmp_path: Path) -> None:
     root = tmp_path / "project"
-    head1 = _init_git_project(root)
+    fork_point = _init_git_project(root)
+    branch = _git(root, "symbolic-ref", "--short", "HEAD")
+    (root / "src" / "main.py").write_text("print(2)\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "base snapshot")
+    base_head = _git(root, "rev-parse", "HEAD")
     disk = tmp_path / "disk"
     disk.mkdir()
     project = Project(path=str(root), include=["src/**", ".git"], targets=["disk"])
@@ -73,9 +78,16 @@ def test_restore_follows_incremental_bundle_chain(tmp_path: Path) -> None:
         seven_zip=SEVEN_ZIP,
     )
     assert first.status == "green"
-    (root / "src" / "main.py").write_text("print(2)\n", encoding="utf-8")
-    _git(root, "add", ".")
-    _git(root, "commit", "-q", "-m", "second")
+
+    # A later merge of a side branch that forked before the base snapshot
+    # makes the incremental range need two prerequisites. The recorded
+    # bundle_base must still pick the single base snapshot chain.
+    _git(root, "switch", "-q", "-c", "side", fork_point)
+    (root / "src" / "side.py").write_text("SIDE = 1\n", encoding="utf-8")
+    _git(root, "add", "src/side.py")
+    _git(root, "commit", "-q", "-m", "side")
+    _git(root, "switch", "-q", branch)
+    _git(root, "merge", "-q", "--no-ff", "side", "-m", "merge side")
     head2 = _git(root, "rev-parse", "HEAD")
     second = run_project(
         "demo",
@@ -90,10 +102,10 @@ def test_restore_follows_incremental_bundle_chain(tmp_path: Path) -> None:
     assert second.status == "green"
     latest = json.loads((disk / "demo" / "LATEST.json").read_text(encoding="utf-8"))
     assert latest["bundle"] == f"repo_{head2[:7]}.bundle.7z"
-    assert latest["bundle_base"] == head1
-    assert (disk / "demo" / f"repo_{head1[:7]}.bundle.7z").is_file()
+    assert latest["bundle_base"] == base_head
+    assert (disk / "demo" / f"repo_{base_head[:7]}.bundle.7z").is_file()
     index_lines = (disk / "demo" / "INDEX.jsonl").read_text(encoding="utf-8").splitlines()
-    assert json.loads(index_lines[-1])["bundle_base"] == head1
+    assert json.loads(index_lines[-1])["bundle_base"] == base_head
 
     restored = restore_project(
         "demo",
@@ -110,6 +122,7 @@ def test_restore_follows_incremental_bundle_chain(tmp_path: Path) -> None:
     assert (tmp_path / "restore" / "repo" / "src" / "main.py").read_text(
         encoding="utf-8"
     ) == "print(2)\n"
+    assert (tmp_path / "restore" / "repo" / "src" / "side.py").is_file()
 
 
 @pytest.mark.skipif(GIT is None, reason="git is not installed")

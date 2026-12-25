@@ -21,6 +21,7 @@ from cryo_box.registry import Defaults, LocalTarget, Project, Registry
 from cryo_box.restore import restore_project
 from cryo_box.run import run_project
 from cryo_box.secrets import DEFAULT_SECRET_PATTERNS
+from cryo_box.transport import TransportError
 
 SEVEN_ZIP = find_seven_zip() if (shutil.which("7zz") or shutil.which("7z")) else None
 GIT = shutil.which("git")
@@ -109,6 +110,36 @@ def test_reencrypt_dry_run_changes_nothing(tmp_path: Path) -> None:
     assert not (target / "_trash").exists()
     latest = json.loads((target / "LATEST.json").read_text(encoding="utf-8"))
     assert latest["bundle"] == f"repo_{head[:7]}.bundle"
+
+
+def test_reencrypt_uses_read_key_dry_run_and_admin_key_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, disk, _head = _seed_plain_bundle(tmp_path)
+    registry = _registry(root, disk)
+    seen: list[str | None] = []
+
+    def failing_store(*_args: object, **kwargs: object) -> object:
+        purpose = kwargs.get("purpose")
+        seen.append(str(purpose) if purpose is not None else None)
+        raise TransportError("stop before target IO")
+
+    monkeypatch.setattr("cryo_box.reencrypt.TargetStore", failing_store)
+
+    _rows, dry_errors = reencrypt(registry, now=MOMENT)
+    assert dry_errors
+    assert seen == ["read"]
+
+    seen.clear()
+    _rows, apply_errors = reencrypt(
+        registry,
+        apply=True,
+        passphrase=PASSWORD,
+        seven_zip=SEVEN_ZIP,
+        now=MOMENT,
+    )
+    assert apply_errors
+    assert seen == ["prune"]
 
 
 def test_reencrypt_apply_uploads_verifies_and_trashes_plain(tmp_path: Path) -> None:

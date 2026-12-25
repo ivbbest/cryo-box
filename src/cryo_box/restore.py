@@ -203,20 +203,43 @@ def _candidate_bundle(
     return None
 
 
-def _bundle_pass_versions(payload: str) -> dict[str, int]:
-    """Newest recorded pass_v per bundle object name from INDEX.jsonl."""
+def _commit_hash(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) in {40, 64}
+        and all(char in "0123456789abcdef" for char in value.lower())
+    )
+
+
+def _bundle_index_metadata(
+    payload: str,
+) -> tuple[dict[str, int], dict[str, str], dict[str, str]]:
+    """Bundle pass_v, bundle->base head and snapshot->base head from INDEX."""
     newest: dict[str, tuple[datetime, int]] = {}
+    base_by_bundle: dict[str, str] = {}
+    base_by_snapshot: dict[str, str] = {}
     for entry in parse_index_all(payload):
         names = {name for name in entry.files if is_bundle_name(name)}
         for encrypted in (True, False):
             derived = snapshot_bundle_name(entry.snapshot, encrypted=encrypted)
             if derived is not None:
                 names.add(derived)
+        base = entry.bundle_base if _commit_hash(entry.bundle_base) else None
+        if base is not None:
+            assert isinstance(base, str)
+            base = base.lower()
+            base_by_snapshot[entry.snapshot] = base
+            for name in names:
+                base_by_bundle[name] = base
         for name in names:
             current = newest.get(name)
             if current is None or entry.verified_at >= current[0]:
                 newest[name] = (entry.verified_at, entry.pass_v)
-    return {name: version for name, (_moment, version) in newest.items()}
+    return (
+        {name: version for name, (_moment, version) in newest.items()},
+        base_by_bundle,
+        base_by_snapshot,
+    )
 
 
 def _bundle_prerequisites(path: Path) -> tuple[str, ...]:
@@ -454,8 +477,16 @@ def restore_project(
                         raise RestoreError(f"sha256 mismatch: {candidate_bundle}")
 
                 available = set(candidate_store.list_files(strict=True))
-                pass_versions = _bundle_pass_versions(
+                pass_versions, base_by_bundle, base_by_snapshot = _bundle_index_metadata(
                     candidate_store.read_text("INDEX.jsonl") or ""
+                )
+                raw_base: object = candidate_latest.get("bundle_base") if is_latest else None
+                if not _commit_hash(raw_base):
+                    raw_base = base_by_snapshot.get(candidate_selected)
+                current_base = (
+                    raw_base.lower()
+                    if isinstance(raw_base, str) and _commit_hash(raw_base)
+                    else None
                 )
                 bundle_dir = destination / "_bundle"
                 seen = {candidate_bundle}
@@ -482,11 +513,23 @@ def restore_project(
                     prerequisites = _bundle_prerequisites(plain_path)
                     if not prerequisites:
                         break
-                    if len(prerequisites) > 1:
-                        raise RestoreError("incremental bundle requires multiple bases")
                     if len(candidate_chain) > 64:
                         raise RestoreError("bundle chain is too long")
-                    base = prerequisites[0]
+                    # A merge range records every boundary commit as a
+                    # prerequisite; the snapshot metadata names the actual
+                    # previous head whose full chain satisfies all of them.
+                    base = current_base
+                    if base is not None:
+                        if base not in prerequisites:
+                            raise RestoreError(
+                                "bundle prerequisites do not include its recorded base"
+                            )
+                    elif len(prerequisites) == 1:
+                        base = prerequisites[0]
+                    else:
+                        raise RestoreError(
+                            "incremental bundle requires multiple bases without metadata"
+                        )
                     next_name = next(
                         (
                             candidate
@@ -516,6 +559,7 @@ def restore_project(
                         if not verify_sidecar(destination / next_name):
                             raise RestoreError(f"sha256 mismatch: {next_name}")
                     current_pass_v = pass_versions.get(next_name, 1)
+                    current_base = base_by_bundle.get(next_name)
                     current_name = next_name
         except (OSError, TransportError, RestoreError) as exc:
             for name in downloaded:

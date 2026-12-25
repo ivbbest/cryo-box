@@ -35,14 +35,15 @@
 | — | *Mail не даёт scope-ов: «RO» — это отдельный пароль для отзыва/ротации, а не реальное ограничение прав* | — | — |
 | `S3_RW_KEY/SECRET` | PM + `secrets.env` | CLI | 90 дней |
 | `S3_RO_KEY/SECRET` | GitHub Actions secret | те же пять плановых workflow | 90 дней |
-| `S3_ADMIN_KEY/SECRET` | PM + `secrets.env` **только локально** | `prune` | 90 дней |
+| `S3_ADMIN_KEY/SECRET` | PM + `secrets.env` **только локально** | `prune`, `reencrypt --apply` | 90 дней |
 | `TG_BOT_TOKEN` | PM + `secrets.env` + Actions secret | CLI, `watch` | при утечке |
 | `GH_DISPATCH_TOKEN` *(опция)* | PM + `secrets.env` | CLI | 90 дней, один репозиторий |
 | `OPENCODE_API_KEY` *(опция)* | GitHub Actions secret | агенты | по мере |
 
 **Правило:** каждому назначению — свой ключ. Один «универсальный» ключ запрещён.
-`bh run` использует `upload_key_env` (без DeleteObject), `bh prune` —
-`prune_key_env` (admin, только DeleteObject); это разные env-переменные таргета.
+`bh run` использует `upload_key_env` (без DeleteObject), `bh prune` и
+`bh reencrypt --apply` — `prune_key_env` (admin, DeleteObject для `_trash`); это
+разные env-переменные таргета.
 
 ---
 
@@ -167,7 +168,7 @@ INDEX/LATEST, затем plain-объект и его sidecar переносят
 | Ключ | Разрешено | Запрещено |
 |---|---|---|
 | `S3_RW` (машина) | `PutObject`, `AbortMultipartUpload`, `ListBucket`, `GetObject` | `DeleteObject`, `DeleteObjectVersion`, менять policy |
-| `S3_ADMIN` (только prune) | + `DeleteObject` | менять bucket policy/versioning |
+| `S3_ADMIN` (prune и reencrypt `--apply`) | + `DeleteObject` | менять bucket policy/versioning |
 | `S3_RO` (GitHub) | `GetObject`, `ListBucket` | всё остальное |
 | Mail app password | WebDAV в свою папку | основной пароль аккаунта |
 | `GH_DISPATCH` | `repository_dispatch` в один репозиторий | доступ к коду, issues, настройкам |

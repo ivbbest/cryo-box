@@ -363,6 +363,7 @@ def reencrypt(
                     storage_name(project_name, project),
                     environ=environ,
                     clock=clock,
+                    purpose="prune" if apply else "read",
                 )
                 rows.extend(
                     reencrypt_target(
